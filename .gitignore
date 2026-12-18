@@ -1,0 +1,16 @@
+# Only the app is published; everything else in the working folder stays local.
+/*
+!/.gitignore
+!/.dockerignore
+!/README.md
+!/LICENSE
+!/FORMAT.md
+!/docker-compose.yml
+!/screenshot.png
+!/app/
+!/k16tool/
+!/tests/
+/k16tool/k16led.py
+__pycache__/
+*.bak*
+*.led

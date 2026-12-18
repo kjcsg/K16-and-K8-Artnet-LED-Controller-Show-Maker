@@ -1,0 +1,21 @@
+# Start with: docker compose up -d --build     Then open http://localhost:7810
+services:
+  tree-show-maker:
+    build:
+      context: .
+      dockerfile: app/Dockerfile
+    container_name: tree-show-maker
+    restart: unless-stopped
+    ports:
+      - "7810:8000"
+    volumes:
+      - data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+volumes:
+  data:

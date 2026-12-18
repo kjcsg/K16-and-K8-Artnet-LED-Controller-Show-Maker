@@ -1,0 +1,231 @@
+"""Tree Show Maker: web server. Shows are JSON files in /data/shows, exports go to /data/exports."""
+import json
+import os
+import re
+import threading
+import time
+import uuid
+
+import numpy as np
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.staticfiles import StaticFiles
+
+import devices
+import effects
+import ledimport
+import render
+import starter
+
+DATA = os.environ.get('DATA', '/data')
+SHOWS = os.path.join(DATA, 'shows')
+EXPORTS = os.path.join(DATA, 'exports')
+os.makedirs(SHOWS, exist_ok=True)
+SNAPS = os.path.join(EXPORTS, 'snapshots')     # show settings saved at export time, named by the file's tag
+IMPORTS = render.IMPORTS                         # uploaded .led files that are used as recordings
+MAX_UPLOAD = 4 << 30
+for d in (EXPORTS, SNAPS, IMPORTS):
+    os.makedirs(d, exist_ok=True)
+HERE = os.path.dirname(os.path.abspath(__file__))
+MAX_PREVIEW_FRAMES = 1200
+
+app = FastAPI(title='Tree Show Maker', docs_url=None, redoc_url=None)
+jobs = {}
+_lock = threading.Lock()
+
+
+def safe(name):
+    n = re.sub(r'[^A-Za-z0-9 _\-]', '', name or '').strip()[:60]
+    if not n:
+        raise HTTPException(400, 'bad name')
+    return n
+
+
+def show_path(name):
+    return os.path.join(SHOWS, safe(name) + '.json')
+
+
+if not os.listdir(SHOWS):
+    with open(show_path('My tree show'), 'w') as f:
+        json.dump(starter.SHOW, f, indent=1)
+
+
+@app.get('/api/effects')
+def get_effects():
+    return dict(effects=effects.catalog(), tree=render.DEFAULT_TREE, devices=devices.catalog())
+
+
+@app.get('/api/shows')
+def list_shows():
+    out = []
+    for fn in sorted(os.listdir(SHOWS)):
+        if fn.endswith('.json'):
+            out.append(dict(name=fn[:-5], modified=os.path.getmtime(os.path.join(SHOWS, fn))))
+    return out
+
+
+@app.get('/api/shows/{name}')
+def get_show(name: str):
+    p = show_path(name)
+    if not os.path.exists(p):
+        raise HTTPException(404, 'no such show')
+    with open(p) as f:
+        return json.load(f)
+
+
+@app.put('/api/shows/{name}')
+async def put_show(name: str, request: Request):
+    show = await request.json()
+    if not isinstance(show, dict) or not isinstance(show.get('programs', []), list):
+        raise HTTPException(400, 'bad show')
+    p = show_path(name)
+    tmp = p + '.tmp'
+    with open(tmp, 'w') as f:
+        json.dump(show, f, indent=1)
+    os.replace(tmp, p)
+    return dict(ok=True)
+
+
+@app.post('/api/shows/{name}/rename')
+async def rename_show(name: str, request: Request):
+    body = await request.json()
+    src, dst = show_path(name), show_path(body.get('to', ''))
+    if not os.path.exists(src):
+        raise HTTPException(404, 'no such show')
+    if src == dst:
+        return dict(ok=True, name=safe(name))
+    if os.path.exists(dst):
+        raise HTTPException(409, 'a show with that name already exists')
+    os.rename(src, dst)
+    return dict(ok=True, name=safe(body['to']))
+
+
+@app.delete('/api/shows/{name}')
+def delete_show(name: str):
+    p = show_path(name)
+    if os.path.exists(p):
+        os.remove(p)
+    return dict(ok=True)
+
+
+@app.post('/api/render')
+async def render_preview(request: Request):
+    """Body: {tree, program, start (frame), count}. Returns raw bytes: count x ports x pixels x RGBW."""
+    body = await request.json()
+    tree = render.tree_of(dict(tree=body.get('tree')))
+    try:
+        devices.check_tree(tree)
+    except (ValueError, TypeError, KeyError) as e:
+        raise HTTPException(400, str(e))
+    prog = body['program']
+    total = render.program_frames(prog, float(tree['fps']))
+    start = max(0, int(body.get('start', 0)))
+    count = max(1, min(int(body.get('count', MAX_PREVIEW_FRAMES)), MAX_PREVIEW_FRAMES))
+    try:
+        frames = render.render_program(prog, tree, start, start + count)
+    except Exception as e:  # bad parameter values from the editor
+        raise HTTPException(400, 'render failed: %s' % e)
+    data = render.to_display(frames, tree).tobytes()
+    return Response(data, media_type='application/octet-stream',
+                    headers={'X-Total-Frames': str(total), 'X-Start': str(start), 'X-Count': str(count)})
+
+
+def _export(job_id, show, fname, name):
+    job = jobs[job_id]
+    try:
+        snap = uuid.uuid4().hex
+        with open(os.path.join(SNAPS, snap + '.json'), 'w') as f:
+            json.dump(dict(name=name, file=fname, exported=time.time(), show=show), f)
+        size, n = render.export_show(show, os.path.join(EXPORTS, fname), lambda f: job.update(progress=f),
+                                     tag=ledimport.make_tag(snap, name))
+        job.update(state='done', progress=1.0, size=size, programs=n, file=fname)
+    except Exception as e:
+        job.update(state='error', error=str(e))
+
+
+@app.post('/api/export')
+async def start_export(request: Request):
+    body = await request.json()
+    show = body['show']
+    fname = re.sub(r'[^A-Za-z0-9_\-]', '_', body.get('filename') or 'TREE_SHOW')[:40]
+    try:
+        dev = devices.check_tree(render.tree_of(show))
+    except (ValueError, TypeError, KeyError) as e:
+        raise HTTPException(400, str(e))
+    fname += '.zip' if dev['files'] == 'programs' else '.led'
+    with _lock:
+        if any(j['state'] == 'running' for j in jobs.values()):
+            raise HTTPException(409, 'an export is already running')
+        job_id = uuid.uuid4().hex[:12]
+        jobs[job_id] = dict(state='running', progress=0.0, started=time.time())
+    name = re.sub(r'[^A-Za-z0-9 _\-]', '', body.get('name') or '').strip()[:60] or fname[:-4]
+    threading.Thread(target=_export, args=(job_id, show, fname, name), daemon=True).start()
+    return dict(job=job_id)
+
+
+@app.get('/api/export/{job_id}')
+def export_status(job_id: str):
+    if job_id not in jobs:
+        raise HTTPException(404, 'no such job')
+    return jobs[job_id]
+
+
+@app.get('/api/download/{fname}')
+def download(fname: str):
+    if not re.fullmatch(r'[A-Za-z0-9_\-]+\.(led|zip)', fname):
+        raise HTTPException(400, 'bad file')
+    p = os.path.join(EXPORTS, fname)
+    if not os.path.exists(p):
+        raise HTTPException(404, 'not found')
+    return FileResponse(p, media_type='application/octet-stream', filename=fname)
+
+
+def _unique_show_name(base):
+    base = re.sub(r'[^A-Za-z0-9 _\-]', '', base or '').strip()[:50] or 'Imported show'
+    name, i = base, 2
+    while os.path.exists(show_path(name)):
+        name, i = '%s %d' % (base, i), i + 1
+    return name
+
+
+@app.post('/api/import')
+async def import_led(request: Request, filename: str = 'upload.led'):
+    """Body: the raw .led file. Returns the saved show (tagged exports) or the file's programs as recordings."""
+    src = uuid.uuid4().hex
+    path = os.path.join(IMPORTS, src + '.led')
+    tmp = path + '.part'
+    size = 0
+    try:
+        with open(tmp, 'wb') as f:
+            async for chunk in request.stream():
+                size += len(chunk)
+                if size > MAX_UPLOAD:
+                    raise HTTPException(413, 'file too large')
+                f.write(chunk)
+        try:
+            r = ledimport.LedReader(tmp)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+    except BaseException:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+        raise
+    base = os.path.basename(filename or 'upload.led')
+    out = dict(file=base, size=size, programs=r.info(), ports=16 if r.block2 is not None else 8)
+    if r.tag:
+        out['tag'] = r.tag
+        sp = os.path.join(SNAPS, r.tag['id'] + '.json')
+        if os.path.exists(sp):
+            with open(sp) as f:
+                snap = json.load(f)
+            os.remove(tmp)
+            out.update(kind='show', name=snap.get('name'), exported=snap.get('exported'), show=snap['show'],
+                       suggested=_unique_show_name(snap.get('name')))
+            return out
+    os.replace(tmp, path)
+    ledimport._cache.pop(tmp, None)
+    out.update(kind='recording', source=src, suggested=_unique_show_name(os.path.splitext(base)[0]))
+    return out
+
+
+app.mount('/', StaticFiles(directory=os.path.join(HERE, 'static'), html=True), name='static')

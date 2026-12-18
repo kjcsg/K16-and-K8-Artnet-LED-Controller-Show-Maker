@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tree Show Maker</title>
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path d='M8 1 2 15h12z' fill='%2322aa55'/></svg>">
+</head>
+<body>
+<header>
+  <h1>🎄 Tree Show Maker</h1>
+  <div class="showbar">
+    <select id="showSel" title="Show"></select>
+    <button id="newShow" title="New show">New</button>
+    <button id="renShow" title="Rename this show">Rename</button>
+    <button id="delShow" title="Delete this show">Delete</button>
+    <span id="saveState" class="muted"></span>
+  </div>
+  <div class="actions">
+    <button id="importBtn" title="Open a .led file: a show exported from this app, or any other K8/K16 card file">Import .led</button>
+    <input id="importFile" type="file" accept=".led" class="hidden">
+    <button id="settingsBtn">Tree settings</button>
+    <button id="exportBtn" class="primary">Export for SD card</button>
+  </div>
+</header>
+
+<main>
+  <section id="progPane" class="pane">
+    <h2>Programs <span class="muted small">(in the controller's play order)</span></h2>
+    <ol id="programs"></ol>
+    <div class="row wrap">
+      <button id="addProg">+ Add</button>
+      <button id="dupProg">Duplicate</button>
+      <button id="upProg" title="Move up">▲</button>
+      <button id="downProg" title="Move down">▼</button>
+      <button id="delProg" class="danger">Delete</button>
+    </div>
+  </section>
+
+  <section id="previewPane" class="pane">
+    <div class="pvhead">
+      <button id="playBtn" class="icon" title="Play / pause">⏸</button>
+      <input id="scrub" type="range" min="0" max="0" value="0">
+      <span id="clock" class="mono">0:00.0</span>
+      <select id="viewSel" title="View">
+        <option value="tree">Tree</option>
+        <option value="flat">Flat</option>
+      </select>
+    </div>
+    <div class="cvwrap"><canvas id="cv"></canvas><div id="pvStatus" class="pvstatus"></div></div>
+    <div class="muted small" id="pvNote"></div>
+  </section>
+
+  <section id="editPane" class="pane">
+    <label class="field"><span>Program name</span><input id="progName" type="text"></label>
+    <h3>Clips <span class="muted small">(played in order, then the program loops)</span></h3>
+    <div id="clips"></div>
+    <button id="addClip">+ Add clip</button>
+  </section>
+</main>
+
+<dialog id="settingsDlg">
+  <form method="dialog" novalidate>
+    <h2>Tree settings</h2>
+    <label class="field"><span>Controller</span><select id="setDevice"></select></label>
+    <p class="hint" id="deviceHint"></p>
+    <label class="field"><span>Port size (smaller plays faster)</span>
+      <select id="setLights"><option value="512">512 (up to 512 RGB or 384 RGBW pixels per port)</option><option value="1024">1024 (up to 1024 RGB or 768 RGBW pixels per port)</option></select></label>
+    <label class="field"><span>Frames per second</span>
+      <select id="setFps"><option>10</option><option>20</option><option>25</option><option>40</option></select></label>
+    <p class="hint" id="speedHint"></p>
+    <label class="field"><span>Brightness <b id="briVal"></b></span><input id="setBri" type="range" min="5" max="100" step="1"></label>
+    <label class="field"><span>LED type and colour order</span>
+      <select id="setOrder"></select></label>
+    <label class="field"><span>Seeds (pixels) per string <b id="pixMax"></b></span><input id="setPix" type="number" min="1" max="1024"></label>
+    <label class="field"><span>Ports used</span><input id="setPorts" type="number" min="1" max="16"></label>
+    <label class="field"><span>Strings on each port</span>
+      <select id="setMirror"><option value="1">1</option><option value="2">2, on opposite sides of the tree (same picture on both)</option></select></label>
+    <label class="field"><span>Fade curve (gamma)</span><input id="setGamma" type="number" min="1" max="3" step="0.1"></label>
+    <div class="row end"><button value="cancel">Cancel</button><button id="setSave" value="ok" class="primary">Save</button></div>
+  </form>
+</dialog>
+
+<dialog id="exportDlg">
+  <form method="dialog">
+    <h2>Export for SD card</h2>
+    <p id="expSummary"></p>
+    <label class="field"><span>File name</span><input id="expName" type="text" maxlength="40"></label>
+    <div id="expProgress" class="progress hidden"><div></div></div>
+    <div id="expResult"></div>
+    <div class="row end"><button value="cancel">Close</button><button id="expGo" class="primary" type="button">Export</button></div>
+  </form>
+</dialog>
+
+<dialog id="importDlg">
+  <form method="dialog">
+    <h2>Import .led file</h2>
+    <div id="impProgress" class="progress hidden"><div></div></div>
+    <div id="impInfo"></div>
+    <div id="impChoice" class="hidden">
+      <label class="field"><span>New show name</span><input id="impName" type="text" maxlength="50"></label>
+    </div>
+    <div class="row end"><button value="cancel">Cancel</button>
+      <button id="impAdd" type="button" class="hidden">Add to current show</button>
+      <button id="impNew" type="button" class="primary hidden">Open as new show</button></div>
+  </form>
+</dialog>
+
+<script src="app.js"></script>
+</body>
+</html>
