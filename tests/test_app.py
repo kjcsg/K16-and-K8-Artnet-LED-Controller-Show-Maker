@@ -279,7 +279,45 @@ def check_studio():
     print('ok clip designer')
 
 
+def check_joins():
+    """Strings joined by hand: which port, order and direction, and where power goes in."""
+    tree = render.tree_of(dict(tree=dict(device='k16', lights=1024)))
+    a = shape('matrix', perPort=1, fit='count', count=20, tap=40, params=dict(strings=6, width=2, height=1, run='up and down'))
+    b = shape('line', id='line', name='line', fit='count', count=30)
+
+    def make(*joins, **kw):
+        c = layout.of_show(dict(layout=dict(shapes=[dict(a, **kw), b], joins=[dict(to=t, rev=r, **{'from': f}) for f, t, r in joins])), tree)
+        runs = {}
+        for port, sh, k, i in zip(*(c.f[x].tolist() for x in ('port', 'shape', 'str', 'idx'))):
+            run = runs.setdefault(port, [])
+            if not run or run[-1][:2] != [sh, k]:
+                run.append([sh, k, i])
+        return c, list(runs.values())
+    _, r = make()
+    assert len(r) == 7 and all(len(x) == 1 for x in r)
+    c, r = make(('matrix:0', 'matrix:1', True), ('matrix:1', 'matrix:2', False), ('matrix:2', 'line:0', True))      # up, down, up, then on to the line
+    assert r[0] == [[0, 0, 0], [0, 1, 19], [0, 2, 0], [1, 0, 29]] and len(r) == 4
+    assert c.segments[0]['flipped'] == [2] and c.segments[1]['byte'] == 180 and len(c.led_px) == c.M == 150
+    links = [x for x in c.wires['links'] if x['kind'] == 'hand']
+    assert len(links) == 3 and links[0]['a'][1] == links[0]['b'][1] and links[1]['a'][1] == links[1]['b'][1]               # top to top, bottom to bottom
+    taps = [(t['shape'], t['string'], t['pixel'], t['px']) for t in c.taps]
+    assert taps[:3] == [(0, 1, 1, 40), (0, 3, 1, 20), (1, 1, 30, 30)], taps
+    assert sum(t['px'] for t in c.taps) == 150 and c.shapes[0]['feeds'] == 5
+    _, r = make(('matrix:0', 'matrix:1', True), ('matrix:0', 'matrix:3', True))                     # the second join replaces the first
+    assert r[0] == [[0, 0, 0], [0, 3, 19]] and [[0, 1, 19]] in r
+    c, r = make(('matrix:0', 'matrix:1', True), ('matrix:1', 'matrix:0', True))
+    assert r[0] == [[0, 0, 0], [0, 1, 19]] and any('loop' in w for w in c.warnings)
+    _, r = make(('', 'matrix:2', True), perPort=0, zigzag=True)                                      # cut in the middle of a run, and flip
+    assert r[0] == [[0, 0, 0], [0, 1, 19]] and r[1][0] == [0, 2, 19] and len(r[1]) == 4
+    c, _ = make(('matrix:0', 'matrix:1', True), perPort=2, share='same data')
+    assert any('split from one wire' in w for w in c.warnings)
+    long = layout.of_show(dict(layout=dict(shapes=[dict(b, count=250, tap=100)])), tree)
+    assert [t['pixel'] for t in long.taps] == [1, 84, 167] and max(t['px'] for t in long.taps) == 84
+    print('ok joins and power taps')
+
+
 if __name__ == '__main__':
+    check_joins()
     check_parts()
     check_studio()
     check_tester()

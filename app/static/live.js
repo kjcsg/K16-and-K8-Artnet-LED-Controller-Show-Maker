@@ -37,7 +37,7 @@ function liveForm() {
 }
 function liveHelp() {
   const L = show.live, n = livePerPort();
-  $('#liveSet').textContent = `On a K16 or K8, hold SET while powering on until it shows H. Set ${H_CODE[n]} (${n * 170} points per port). Press MODE to reach C, the last part of its IP address, and d, which should be d${L.channels || 510}. Press SET to save. Only the first of several cascaded controllers needs this.`;
+  $('#liveSet').textContent = `On a K16 or K8, hold SET while powering on until it shows H. Set ${H_CODE[n]} (${n * 170} points per port). Press MODE to reach C, the last part of its IP address, and d, which should be d${L.channels || 510}. Leave F at F256, the most universes it will listen to. Press SET to save. Only the first of several cascaded controllers needs this.`;
   if (!liveOn) $('#liveInfo').textContent = liveText();
 }
 function initLive() {

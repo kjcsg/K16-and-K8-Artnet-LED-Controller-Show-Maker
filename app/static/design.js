@@ -158,10 +158,13 @@ function renderShape() {
   // wiring
   const w = [el('div', { class: 'grid2' }, field('First port', numIn(s.port || 0, (v) => { s.port = Math.round(v); if (v) s.chain = false; redo(); }, { min: 0, max: 256, step: 1 }), '0 = choose for me'),
     ...(def.multi ? [field('Strings per port', numIn(s.perPort, (v) => { s.perPort = Math.round(v); redo(); }, { min: 0, max: 512, step: 1 }), '0 = as many as fit')] : []))];
-  if (def.multi && s.perPort !== 1) {
-    w.push(field('Strings that share a port are', selIn(s.share, [['one after another', 'One after another (each its own picture)'], ['same data', 'Split from one wire (same picture on each)']], (v) => { s.share = v; redo(); })));
-    if (s.share !== 'same data') w.push(check('Every second string runs back the other way', s.zigzag, (v) => { s.zigzag = v; upd(); }));
+  if (def.multi) {
+    const how = s.perPort === 1 ? 'own' : s.share === 'same data' ? 'split' : s.zigzag ? 'flip' : 'back';
+    w.push(field('How strings are joined', selIn(how, [['own', 'Not joined: every string has its own port'], ['flip', 'Up one string, down the next (every second one flipped)'], ['back', 'End to start (data wire runs back each time)'], ['split', 'Split from one wire (same picture on each)']], (v) => {
+      s.share = v === 'split' ? 'same data' : 'one after another'; s.zigzag = v === 'flip'; if (v === 'own') s.perPort = 1; else if (s.perPort === 1 || (v === 'split' && s.perPort < 2)) s.perPort = v === 'split' ? 2 : 0; $('#showPorts').checked = true; redo(); })));
   }
+  w.push(field('Pixels between power taps', numIn(s.tap || 0, (v) => { s.tap = Math.round(v); $('#showTaps').checked = true; redo(); }, { min: 0, max: 5000, step: 1 }), `0 = usual for these LEDs (${led.inject})`));
+  w.push(el('button', { type: 'button', class: 'tiny', onclick: () => setJoin(true) }, 'Join strings by hand in the 3D view'));
   if (selShape > 0 && !s.port) w.push(check('Continue from the shape above on the same port', s.chain, (v) => { s.chain = v; upd(); }));
   w.push(check('Data enters at the other end', s.reverse, (v) => { s.reverse = v; upd(); }));
   sec('Wiring', ...w);
@@ -175,6 +178,7 @@ function moveShape(d) { const a = show.layout.shapes, j = selShape + d; if (j < 
 function delShape() {
   const s = curShape(); if (!s) return;
   show.layout.shapes.splice(selShape, 1);
+  if (show.layout.joins) show.layout.joins = show.layout.joins.filter((j) => ![j.to, j.from].some((x) => x.startsWith(s.id + ':')));
   const bare = [];                                         // clips that lit only this shape
   for (const p of show.programs) for (const c of p.clips || []) if (c.targets) { c.targets = c.targets.filter((x) => x !== s.id); if (!c.targets.length) bare.push([p, c]); }
   for (const [p, c] of bare) if (p.clips.length > 1 && c.over) p.clips.splice(p.clips.indexOf(c), 1); else delete c.targets;
@@ -187,7 +191,7 @@ const snap = (v) => { if (!$('#snapBox').checked) return v; const g = { ft: 0.07
 const toWorld = (s, p) => V3.add(rotVec(rotMatrix(s.rot), p), s.pos);
 const dirOf = (x, y, k) => { const l = Math.hypot(x, y); return { dx: x / l, dy: y / l, per: k / l }; };
 function handles() {                                        // things that can be grabbed, in css pixels
-  const s = curShape(); if (mode !== 'design' || !s || draft) return [];
+  const s = curShape(); if (mode !== 'design' || !s || draft || join) return [];
   const out = [];
   if (s.type === 'path' && s.points) {
     const n = s.points.length, closed = s.params.closed === 'joined', w = s.points.map((p) => toWorld(s, p));
@@ -210,7 +214,8 @@ function viewOverlay(c) {
     if (hover && hover.world && draft.length) { const d = V3.len(V3.sub(hover.world, draft[draft.length - 1])); c.fillStyle = '#ffd166'; c.fillText(`${fmtLen(d)} (total ${fmtLen(len + d)})`, hover.x, hover.y - 12); }
     return;
   }
-  if ($('#showPorts').checked && LAY.plan) {                // where each port's data goes in
+  if (LAY.plan && ($('#showPorts').checked || join)) {      // where each port's data goes in, and the wires between strings
+    drawWires(c);
     const seen = new Set();
     for (let i = 0; i < VIEW.n && seen.size < 200; i++) {
       const pt = LAY.port[i]; if (seen.has(pt)) continue; seen.add(pt);
@@ -218,6 +223,8 @@ function viewOverlay(c) {
       c.fillStyle = 'rgba(20,26,34,.9)'; c.beginPath(); c.arc(q[0], q[1] + 14, 9, 0, 7); c.fill(); c.fillStyle = '#ffd166'; c.fillText(String(pt), q[0], q[1] + 18);
     }
   }
+  if (LAY.plan && $('#showTaps').checked) drawTaps(c);
+  if (join) { drawEnds(c); return; }
   const s = curShape(); if (!s) return;
   for (const h of handles()) {
     if (h.kind === 'axis') {
@@ -229,6 +236,7 @@ function viewOverlay(c) {
 }
 function viewDrag(phase, x, y, e) {
   if (mode !== 'design' || !show) return false;
+  if (join) { if (phase === 'hover') { const h = endAt(x, y), was = join.over; join.over = h; $('#ov').style.cursor = h ? 'pointer' : 'default'; if (was !== h) VIEW.dirty = true; join.mouse = [x, y]; if (join.from) VIEW.dirty = true; } return false; }
   if (phase === 'hover') {
     if (draft) { hover = { x, y, world: draftPoint(x, y) }; VIEW.dirty = true; }
     $('#ov').style.cursor = draft ? 'crosshair' : grab(x, y) ? 'grab' : 'default';
@@ -270,13 +278,71 @@ function viewDrag(phase, x, y, e) {
   return true;
 }
 
+// ------------------------------------------------------------------ data wires and power taps in the 3D view, and joining strings by hand
+let join = null;                                            // { from: an end, over, mouse } while joining
+const endKey = (w) => `${show.layout.shapes[w.shape].id}:${w.str}`;
+function arrow(c, p, q, color, size = 6) {
+  const g = Math.atan2(q[1] - p[1], q[0] - p[0]); c.fillStyle = color; c.beginPath(); c.moveTo(q[0] + size * Math.cos(g), q[1] + size * Math.sin(g));
+  for (const d of [2.5, -2.5]) c.lineTo(q[0] + size * Math.cos(g + d), q[1] + size * Math.sin(g + d)); c.closePath(); c.fill();
+}
+function drawWires(c) {
+  const W = LAY.wires; if (!W) return;
+  for (const l of W.links.slice(0, 1500)) {
+    const p = VIEW.project(l.a), q = VIEW.project(l.b); if (!p || !q) continue;
+    c.strokeStyle = l.kind === 'split' ? 'rgba(200,160,255,.7)' : l.kind === 'hand' ? '#ffd166' : '#ff9f43'; c.lineWidth = 2; c.setLineDash(l.kind === 'split' ? [3, 4] : []);
+    c.beginPath(); c.moveTo(p[0], p[1]); c.lineTo(q[0], q[1]); c.stroke(); c.setLineDash([]);
+    if (Math.hypot(q[0] - p[0], q[1] - p[1]) > 18) arrow(c, p, [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2], c.strokeStyle, 5);
+  }
+  for (const w of W.strings.slice(0, 1500)) { const p = VIEW.project(w.mid[0]), q = VIEW.project(w.mid[1]); if (p && q && Math.hypot(q[0] - p[0], q[1] - p[1]) > 0.2) arrow(c, p, q, w.rev ? '#7ee0ff' : '#ffffff'); }
+}
+function drawTaps(c) {
+  const T = LAY.plan.taps, few = T.length <= 40;
+  for (const t of T.slice(0, 1500)) {
+    const q = VIEW.project(t.at); if (!q) continue; const [x, y] = [q[0], q[1] - 12];
+    c.fillStyle = '#e2342d'; c.strokeStyle = '#fff'; c.lineWidth = 1; c.beginPath(); c.arc(x, y, 7, 0, 7); c.fill(); c.stroke();
+    c.fillStyle = '#fff'; c.beginPath(); for (const [a, b] of [[1.5, -5], [-3, 1], [-0.3, 1], [-1.5, 5], [3, -1], [0.3, -1]]) c.lineTo(x + a, y + b); c.closePath(); c.fill();
+    if (few) { c.fillStyle = '#ffb3ae'; c.fillText(`${num2(t.amps)} A`, x, y - 11); }
+  }
+}
+function ends() {                                           // both ends of every string, in css pixels
+  const out = []; if (!LAY.wires) return out;
+  for (const w of LAY.wires.strings) for (const side of ['a', 'b']) { const q = VIEW.project(w[side]); if (q) out.push({ w, side, x: q[0], y: q[1], z: q[2], id: endKey(w) + side }); }
+  return out;
+}
+function endAt(x, y) { let best = null, bd = 15; for (const h of ends()) { const d = Math.hypot(h.x - x, h.y - y) + h.z * 0.3; if (Math.hypot(h.x - x, h.y - y) < 14 && (!best || d < bd)) { bd = d; best = h; } } return best; }
+function drawEnds(c) {
+  for (const h of ends()) {
+    const on = join.over && join.over.id === h.id, from = join.from && join.from.id === h.id;
+    c.beginPath(); c.arc(h.x, h.y, on || from ? 8 : 5, 0, 7); c.lineWidth = 2; c.strokeStyle = h.side === 'a' ? '#6be38a' : '#ffd166'; c.fillStyle = from ? '#ffd166' : 'rgba(10,14,20,.85)'; c.fill(); c.stroke();
+    if (from && join.mouse) { c.setLineDash([5, 4]); c.beginPath(); c.moveTo(h.x, h.y); c.lineTo(join.mouse[0], join.mouse[1]); c.stroke(); c.setLineDash([]); }
+  }
+}
+function joinMsg(note) { $('#joinMsg').textContent = note || (join.from ? 'Now click the end of the string it connects to. Data goes in at the end you click, so pick its far end to flip it.' : 'Yellow is where data leaves a string and green is where it enters. Click a yellow end, then an end of another string. Click a green end to cut or flip that string.'); VIEW.dirty = true; }
+function setJoin(on) { if (on && draft) endDraft(false); join = on ? { from: null } : null; $('#joinBar').classList.toggle('hidden', !on); $('#joinBtn').classList.toggle('on', on); if (on) { $('#showPorts').checked = true; $('#ov').focus(); joinMsg(); } VIEW.dirty = true; }
+function addJoin(to, from, rev) { const L = show.layout; L.joins = (L.joins || []).filter((j) => j.to !== to); L.joins.push({ to, from, rev }); layoutChanged(); }
+function clickEnd(h) {
+  const w = h.w, key = endKey(w);
+  if (w.same) { joinMsg('These strings are split from one wire, so they can\'t be joined by hand. Pick another choice under "How strings are joined" first.'); return; }
+  if (!join.from) {
+    if (h.side === 'b') { join.from = h; joinMsg(); return; }
+    if (w.fed) { addJoin(key, '', w.rev); joinMsg('Cut. That string now has its own port. Click a yellow end to join it again.'); } else { addJoin(key, '', !w.rev); joinMsg('Flipped. Data now enters that string at its other end.'); }
+    return;
+  }
+  const from = endKey(join.from.w);
+  if (from === key) { join.from = null; joinMsg(); return; }
+  for (let at = from, n = 0, L = LAY.wires.strings; at && n < 5000; n++) {               // would it go round in a circle?
+    const i = L.findIndex((x) => endKey(x) === at); if (i < 0 || !L[i].fed) break; at = endKey(L[i - 1]); if (at === key) { join.from = null; joinMsg('That string already feeds the first one, so joining them would make a loop.'); return; }
+  }
+  addJoin(key, from, h.side === 'a' ? w.rev : !w.rev); join.from = null; joinMsg('Joined. Click another yellow end to carry on.');
+}
+
 // drawing a custom path: click points on the flat plane facing you
 function draftPoint(x, y) {
   const ax = VIEW.facing(), at = draft.length ? draft[0][ax] : ax === 1 ? 0 : VIEW.cam.target[ax] && VIEW.bounds ? (VIEW.bounds.lo[ax] + VIEW.bounds.hi[ax]) / 2 : 0;
   const p = VIEW.onPlane(x, y, ax, at);
   return p && p.map((v, i) => (i === ax ? at : snap(v)));
 }
-function startDraft() { draft = []; hover = null; if (Math.abs(VIEW.cam.pitch) > 0.05 || Math.abs(Math.sin(2 * VIEW.cam.yaw)) > 0.05) VIEW.look('front'); VIEW.flat = true; viewButtons(); $('#draftBar').classList.remove('hidden'); $('#ov').focus(); VIEW.dirty = true; }
+function startDraft() { if (join) setJoin(false); draft = []; hover = null; if (Math.abs(VIEW.cam.pitch) > 0.05 || Math.abs(Math.sin(2 * VIEW.cam.yaw)) > 0.05) VIEW.look('front'); VIEW.flat = true; viewButtons(); $('#draftBar').classList.remove('hidden'); $('#ov').focus(); VIEW.dirty = true; }
 function endDraft(keep) {
   const pts = draft; draft = null; hover = null; $('#draftBar').classList.add('hidden'); VIEW.dirty = true;
   if (!keep || !pts || pts.length < 2) return;
@@ -287,12 +353,13 @@ function endDraft(keep) {
 function viewPick(x, y) {
   if (mode !== 'design') return;
   if (draft) { const p = draftPoint(x, y), l = draft[draft.length - 1]; if (p && !(l && V3.len(V3.sub(p, l)) < 1e-3)) draft.push(p); VIEW.dirty = true; return; }
+  if (join) { const h = endAt(x, y); if (h) clickEnd(h); else { join.from = null; joinMsg(); } return; }
   const i = VIEW.pick(x, y); if (i >= 0 && i !== selShape) pickShape(i);
 }
 function viewButtons() {
   document.querySelectorAll('[data-tool]').forEach((b) => b.classList.toggle('on', b.dataset.tool === VIEW.tool));
   document.querySelectorAll('[data-g]').forEach((b) => b.classList.toggle('on', b.dataset.g === tool3));
-  $('#flatBtn').textContent = VIEW.flat ? 'Flat' : 'Perspective'; $('#spinBtn').classList.toggle('on', VIEW.spin); VIEW.dirty = true;
+  $('#flatBtn').textContent = VIEW.flat ? 'Flat' : 'Perspective'; $('#flatBtn').title = VIEW.flat ? 'Flat is on: everything is drawn at one scale, like a blueprint. Good for lining things up. Click for Perspective, which shows depth like your eye does.' : 'Perspective is on: closer lights look bigger, like your eye sees them. Click for Flat, which draws everything at one scale, like a blueprint.'; $('#spinBtn').classList.toggle('on', VIEW.spin); VIEW.dirty = true;
 }
 
 // ------------------------------------------------------------------ starting points for new shows
@@ -346,6 +413,7 @@ function renderPlan() {
     ...sup.map((s) => field(`${s.volts} V supply size`, selIn(String((o.supply || {})[s.volts] || ''), [['', 'Choose for me'], ...s.sizes.map((x) => [String(x), `${x} W`])], (v) => { (o.supply = o.supply || {})[s.volts] = +v || null; upd(); })))));
   box.append(el('h3', {}, 'Lights'), tbl(['Shape', 'LED type', 'Strings', 'LEDs', `Length (${unit()})`, 'Spacing (mm)', 'Volts', 'Watts', 'Amps'],
     p.items.map((i) => [i.name, i.led, i.strings, i.leds, toUnit(i.length), num2(i.spacing * 1000), i.volts, num2(i.watts), num2(i.amps)])));
+  box.append(el('div', { class: 'caution' }, el('b', {}, 'Before you buy or wire anything: '), 'These numbers are estimates for planning. LED power varies by seller, so measure a string before you buy supplies. Join the ground (negative) of every supply to the controller ground, but never join the positive outputs of two supplies. Fuse every feed, use outdoor-rated parts outside, and have mains wiring done by someone qualified.'));
   box.append(el('h3', {}, 'What to buy'), tbl(['Item', 'Needed', 'Buy'], [...p.shop.map((s) => [s.label, `${num2(s.leds, 0)} pixels`, s.buy || `${num2(s.leds, 0)} pixels`]),
     ...sup.map((s) => [`${s.volts} V power supply`, `${num2(s.watts, 0)} W, ${num2(s.amps)} A`, `${s.count} × ${s.size} W (${num2(s.load, 0)}% loaded)`]),
     [`${p.controller.label} controller`, `${p.ports} ports`, `${p.controller.count}`]]),
@@ -353,24 +421,29 @@ function renderPlan() {
   box.append(el('h3', {}, 'Power wiring'), tbl(['Shape', 'Power feeds', 'Amps per feed', 'Wire', 'Voltage drop', 'Fuse'],
     p.items.map((i) => [i.name, i.feeds, num2(i.feed_amps), i.wire_ok ? `${i.awg} AWG` : 'Move the supply closer or add feeds', `${num2(i.drop)}%`, `${i.fuse} A`])),
     el('p', { class: 'muted small' }, `Mains draw at the brightest: about ${num2(p.mains.v120)} A at 120 V, or ${num2(p.mains.v230)} A at 230 V.`));
+  box.append(el('details', { class: 'taps' }, el('summary', {}, `Where to connect power: ${p.taps.length} taps`), tbl(['Shape', 'String', 'At pixel', 'Feeds', 'Volts', 'Amps'], p.taps.map((t) => [t.shape, t.string, t.pixel, `${t.px} pixels`, t.volts, num2(t.amps)])),
+    el('p', { class: 'muted small' }, 'Tick Power taps in the Design tab to see them in the 3D view. Pixel 1 is the same end of every string. If neighbouring taps use different supplies, cut the positive wire between them.')));
   box.append(el('h3', {}, 'Data wiring'), tbl(['Controller', 'Port', 'Shape', 'Strings', 'LEDs along the run', 'Pixels', 'Colour order', 'Note'],
-    p.wiring.map((w) => [w.controller, w.port, w.shape, w.strings.length > 6 ? `${w.strings[0]} to ${w.strings[w.strings.length - 1]}` : w.strings.join(', '), `${w.first} to ${w.last}`, w.pixels, w.order,
+    p.wiring.map((w) => [w.controller, w.port, w.shape, runText(w), `${w.first} to ${w.last}`, w.pixels, w.order,
       [w.after ? 'follows the run above on this port' : '', w.copies > 1 ? `split to ${w.copies} strings` : ''].filter(Boolean).join(', ')])),
     el('p', { class: 'muted small' }, `Busiest port: ${num2(p.port.bytes, 0)} of ${num2(p.port.size * 3, 0)} data bytes. A K16 plays at most about ${p.port.fps} frames per second at this port size.`
       + (p.port.smaller ? ' This design also fits 512 lights per port, which plays faster. Change it in Controller settings.' : '')));
-  box.append(el('div', { class: 'hint' }, 'These numbers are estimates for planning. LED power varies by seller, so measure a string before you buy supplies. Join the ground (negative) of every supply to the controller ground, but never join the positive outputs of two supplies. Fuse every feed, use outdoor-rated parts outside, and have mains wiring done by someone qualified.'));
 }
+// strings in the order data passes through them
+const runText = (w) => (w.strings.length > 6 && !w.flipped.length && w.strings.every((v, i) => !i || v === w.strings[i - 1] + 1) ? `${w.strings[0]} to ${w.strings[w.strings.length - 1]}` : w.strings.map((v) => v + (w.flipped.includes(v) ? ' (flipped)' : '')).join(', then '));
 function planCsv() {
   const p = LAY.plan, q = (v) => `"${String(v).replace(/"/g, '""').replace(/^([=+\-@])/, "'$1")}"`, rows = [['Lights'], ['Shape', 'LED type', 'Strings', 'LEDs', 'Length m', 'Spacing mm', 'Volts', 'Watts', 'Amps', 'Power feeds', 'Amps per feed', 'Wire AWG', 'Fuse A'],
     ...p.items.map((i) => [i.name, i.led, i.strings, i.leds, i.length.toFixed(2), (i.spacing * 1000).toFixed(1), i.volts, i.watts.toFixed(1), i.amps.toFixed(1), i.feeds, i.feed_amps.toFixed(1), i.wire_ok ? i.awg : 'too long', i.fuse]), [],
     ['Buy'], ...p.shop.map((s) => [s.label, s.leds + ' pixels', s.buy]), ...p.supplies.map((s) => [`${s.volts} V power supply`, `${s.size} W`, s.count]), [p.controller.label, p.ports + ' ports', p.controller.count], [],
-    ['Data wiring'], ['Controller', 'Port', 'Shape', 'Strings', 'First LED', 'Last LED', 'Pixels', 'Colour order'], ...p.wiring.map((w) => [w.controller, w.port, w.shape, w.strings.join(' '), w.first, w.last, w.pixels, w.order])];
+    ['Power taps'], ['Shape', 'String', 'At pixel', 'Feeds pixels', 'Volts', 'Amps'], ...p.taps.map((t) => [t.shape, t.string, t.pixel, t.px, t.volts, t.amps.toFixed(1)]), [],
+    ['Data wiring'], ['Controller', 'Port', 'Shape', 'Strings', 'First LED', 'Last LED', 'Pixels', 'Colour order'], ...p.wiring.map((w) => [w.controller, w.port, w.shape, runText(w), w.first, w.last, w.pixels, w.order])];
   const a = el('a', { href: URL.createObjectURL(new Blob(['\ufeff' + rows.map((r) => r.map(q).join(',')).join('\r\n')], { type: 'text/csv' })), download: `${showName} plan.csv` }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
 
 // ------------------------------------------------------------------ tabs and buttons
 function setMode(m) {
   if (draft) endDraft(false);
+  if (join) setJoin(false);
   if (m !== 'animate') closeStudio();
   mode = ['design', 'animate', 'plan'].includes(m) ? m : 'design'; localStorage.lastMode = mode;
   document.body.dataset.mode = mode;
@@ -388,12 +461,14 @@ function initDesign() {
   document.querySelectorAll('[data-look]').forEach((b) => { b.onclick = () => VIEW.look(b.dataset.look); });
   $('#fitBtn').onclick = () => VIEW.fit(); $('#flatBtn').onclick = () => { VIEW.flat = !VIEW.flat; viewButtons(); }; $('#spinBtn').onclick = () => { VIEW.spin = !VIEW.spin; viewButtons(); };
   $('#helpBtn').onclick = () => $('#viewHelp').classList.toggle('hidden');
-  $('#showAnim').onchange = () => { PV.shown = -1; PV.frame = null; if (designColors()) paintShapes(); }; $('#showPorts').onchange = () => { VIEW.dirty = true; };
+  $('#showAnim').onchange = () => { PV.shown = -1; PV.frame = null; if (designColors()) paintShapes(); }; $('#showPorts').onchange = $('#showTaps').onchange = () => { VIEW.dirty = true; };
+  $('#joinBtn').onclick = () => setJoin(!join); $('#joinDone').onclick = () => setJoin(false); $('#joinReset').onclick = () => { delete show.layout.joins; join.from = null; layoutChanged(); joinMsg('All joins made by hand are gone.'); };
   $('#draftDone').onclick = () => endDraft(true); $('#draftCancel').onclick = () => endDraft(false); $('#draftUndo').onclick = () => { draft.pop(); VIEW.dirty = true; };
   $('#planCsv').onclick = planCsv; $('#planPrint').onclick = () => window.print();
   $('#ov').addEventListener('dblclick', () => { if (draft) endDraft(true); });
   window.addEventListener('keydown', (e) => {
     if (mode !== 'design' || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) || document.querySelector('dialog[open]')) return;
+    if (join && e.key === 'Escape') { if (join.from) { join.from = null; joinMsg(); } else setJoin(false); return; }
     if (draft) { if (e.key === 'Enter') endDraft(true); else if (e.key === 'Escape') endDraft(false); else if (e.key === 'Backspace') { draft.pop(); VIEW.dirty = true; } else return; e.preventDefault(); return; }
     if (e.key === 'Delete' || e.key === 'Backspace') {
       const s = curShape(); if (!s) return; e.preventDefault();

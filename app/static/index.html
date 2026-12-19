@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>LED Show Maker</title>
-<link rel="stylesheet" href="style.css?v=3">
+<link rel="stylesheet" href="style.css?v=4">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><circle cx='8' cy='8' r='6' fill='%232fbf71'/></svg>">
 </head>
 <body>
@@ -62,18 +62,22 @@
     <div class="vtools">
       <span class="grp"><button data-tool="paint" class="paint-only" title="Colour the lights">Paint</button><button data-tool="orbit" title="Drag to look around">Rotate</button><button data-tool="pan" title="Drag to slide the view (or drag with the right button)">Pan</button><button data-tool="zoom" title="Drag up or down to zoom (or use the wheel)">Zoom</button><button data-tool="roll" title="Drag sideways to tilt (or hold Alt)">Tilt</button></span>
       <span class="grp"><button data-look="front">Front</button><button data-look="right">Side</button><button data-look="top">Top</button><button data-look="3d">3D</button><button id="fitBtn" title="Show everything (F)">Fit</button></span>
-      <span class="grp"><button id="flatBtn" title="Switch between perspective and flat"></button><button id="spinBtn" title="Turn slowly by itself">Spin</button><button id="helpBtn" title="Mouse, touch and keyboard controls">?</button></span>
+      <span class="grp"><button id="flatBtn"></button><button id="spinBtn" title="Turn slowly by itself">Spin</button><button id="helpBtn" title="Mouse, touch and keyboard controls">?</button></span>
       <span class="grp design-only"><button data-g="move" title="The coloured handles move the shape">Move shape</button><button data-g="turn" title="The coloured handles turn the shape">Turn shape</button></span>
+      <span class="grp design-only"><button id="joinBtn" title="Connect the end of one string to another in the 3D view">Join strings</button></span>
       <label class="row small design-only"><input type="checkbox" id="snapBox" checked>Snap</label>
-      <label class="row small design-only"><input type="checkbox" id="showPorts">Port numbers</label>
+      <label class="row small design-only" title="Port numbers, which way data runs, and the wires between strings"><input type="checkbox" id="showPorts">Data wiring</label>
+      <label class="row small design-only" title="Where to connect power, and how many amps go in there"><input type="checkbox" id="showTaps">Power taps</label>
       <label class="row small design-only"><input type="checkbox" id="showAnim">Play show</label>
     </div>
+    <div id="joinBar" class="draftbar joinbar hidden"><span id="joinMsg"></span><button id="joinReset">Remove all joins</button><button id="joinDone" class="primary">Done</button></div>
     <div class="cvwrap"><canvas id="cv"></canvas><canvas id="ov" tabindex="0" aria-label="3D view"></canvas><div id="pvStatus" class="pvstatus"></div>
       <div id="draftBar" class="draftbar hidden"><span>Click to place points. Double-click or press Enter to finish.</span><label class="row"><input type="checkbox" id="draftClosed">Join the ends</label><button id="draftUndo">Undo point</button><button id="draftCancel">Cancel</button><button id="draftDone" class="primary">Done</button></div>
       <div id="viewHelp" class="viewhelp hidden">
         <b>Mouse</b> drag: rotate. Right-drag or Shift-drag: pan. Wheel: zoom to the pointer. Alt-drag: tilt.<br>
         <b>Touch</b> one finger: rotate. Two fingers: pan, pinch to zoom, twist to tilt.<br>
         <b>Keys</b> (click the view first) arrows: rotate. Shift+arrows: pan. W A S D: move. + and -: zoom. Q and E: tilt. F: fit. 1 to 4: front, side, top, 3D.<br>
+        <b>Perspective</b> shows depth like your eye does: closer lights look bigger. <b>Flat</b> draws everything at one scale, like a blueprint, which helps when lining things up. The button shows which one is on.<br>
         <b>Shapes</b> click one to select it, then drag it or its coloured handles.</div>
     </div>
     <div id="studioBar"></div>
@@ -179,10 +183,10 @@
   </form>
 </dialog>
 
-<script src="app.js?v=3"></script>
-<script src="view3d.js?v=3"></script>
-<script src="design.js?v=3"></script>
-<script src="studio.js?v=3"></script>
-<script src="live.js?v=3"></script>
+<script src="app.js?v=4"></script>
+<script src="view3d.js?v=4"></script>
+<script src="design.js?v=4"></script>
+<script src="studio.js?v=4"></script>
+<script src="live.js?v=4"></script>
 </body>
 </html>

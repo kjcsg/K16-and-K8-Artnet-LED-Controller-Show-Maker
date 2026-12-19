@@ -236,7 +236,7 @@ class Compiled:
             raise ValueError('too many shapes')
         used = []                                                      # bytes on each port
         entries = []                                                   # one per data pixel
-        drawn = []
+        pre = []                                                       # strings of each shape, before they get ports
         col_base = 0
         total = 0
 
@@ -286,53 +286,70 @@ class Compiled:
                 runs = [[(k, False)] for k in range(groups)]
             else:
                 runs = [[(k, bool(sh.get('zigzag')) and j % 2 == 1) for j, k in enumerate(range(a, min(a + m, S)))] for a in range(0, S, m)]
-            want = int(num(sh.get('port'), 0, MAX_PORTS, 0))
-            nxt = want - 1 if want else (max(len(used) - 1, 0) if sh.get('chain') and used else len(used))
-            split = False
-            feeds = 0
-            for ri, run in enumerate(runs):
-                idx = [(k, i) for k, rev in run for i in (range(len(strs[k]) - 1, -1, -1) if rev else range(len(strs[k])))]
-                feeds += -(-len(idx) // led['inject']) if not same else sum(-(-len(strs[k]) // led['inject']) for k in range(ri, S, groups))
-                start = 0
-                port = nxt
-                while start < len(idx):
-                    have = used[port] if port < len(used) else 0
-                    room = (self.cap - have) // ch
-                    if room < 1 or (have and room < len(idx) - start):  # does not fit behind what is there: next free port
-                        if have and (want or sh.get('chain')):
-                            self.warnings.append('%s does not fit on port %d, so it moved to the next free port.' % (name, port + 1))
-                        port = len(used)
-                        room = self.cap // ch
-                    n = min(room, len(idx) - start)
-                    if port >= MAX_PORTS:
-                        raise ValueError('this design needs more than %d ports' % MAX_PORTS)
-                    b = place(port, n, ch)
-                    part = idx[start:start + n]
-                    self.segments.append(dict(shape=si, port=port, byte=b, count=n, order=order, first=start, strings=sorted({k + 1 for k, _ in part}),
-                                              copies=len(range(ri, S, groups)) if same else 1, volts=led['volts']))
-                    entries.append((port, b, si, part, coords, strs, groups if same else None))
-                    start += n
-                    if start < len(idx):
-                        split = True
-                        port = len(used)
-                nxt = port + 1
-            if split:
-                self.warnings.append('%s is longer than one port can drive, so it is split. Run a new data wire to each split point in the wiring list.' % name)
             nled = sum(len(q) for q in strs)
             self.shapes.append(dict(id=str(sh.get('id', si)), name=name, type=sh['type'], strings=S, per_string=longest, leds=nled, length=length, led=led,
-                                    order=order, feeds=feeds, actual=(length / max(nled - (0 if raw[0][1] else S), 1)) if fit == 'count' else led['spacing'] / 1000))
-            if fit == 'count' and self.shapes[-1]['actual'] > led['spacing'] / 1000 * 1.02 and nled > S:
-                self.warnings.append('%s: the LEDs are %.0f mm apart but %s are made with %.0f mm. Add LEDs, or pick a wider spacing.'
-                                     % (name, self.shapes[-1]['actual'] * 1000, 'these LEDs', led['spacing']))
+                                    order=order, feeds=0, feed_px=0, actual=(length / max(nled - (0 if raw[0][1] else S), 1)) if fit == 'count' else led['spacing'] / 1000))
             for q in strs:
                 q[:] = q @ R.T + pos
-            strs_w = strs
-            entries_for = [e for e in entries if e[2] == si]
-            for e in entries_for:
-                drawn.append((e, strs_w))
             for c in coords:
                 c['col'] = c['col'] + col_base
             col_base += max((int(c['col'].max()) - col_base + 1 for c in coords), default=0)
+            pre.append(dict(sh=sh, name=name, led=led, order=order, strs=strs, coords=coords, same=same, groups=groups, runs=runs,
+                            want=int(num(sh.get('port'), 0, MAX_PORTS, 0)), tap=int(num(sh.get('tap'), 0, 5000, 0)) or led['inject'], fit=fit))
+
+        self.taps, starts = [], set()                                  # power feed points; strings where a port begins
+        runs_of, made = self._join(pre, layout.get('joins'))
+        for si, d in enumerate(pre):
+            chain = d['sh'].get('chain')
+            nxt = d['want'] - 1 if d['want'] else (max(len(used) - 1, 0) if chain and used else len(used))
+            for run in runs_of[si]:
+                port, a = nxt, 0
+                first = 0                                              # pixels before this part of the run
+                while a < len(run):                                    # one part for each shape the run passes through
+                    z = a
+                    while z < len(run) and run[z][0] == run[a][0]:
+                        z += 1
+                    e, part_run = pre[run[a][0]], run[a:z]
+                    strs, ch, name, same, S = e['strs'], len(e['order']), e['name'], e['same'], len(e['strs'])
+                    idx = [(k, i) for _, k, rev in part_run for i in (range(len(strs[k]) - 1, -1, -1) if rev else range(len(strs[k])))]
+                    way = {k: rev for _, k, rev in part_run}
+                    self._power(run[a][0], e, part_run)
+                    start, split = 0, False
+                    while start < len(idx):
+                        have = used[port] if port < len(used) else 0
+                        room = (self.cap - have) // ch
+                        if room < 1 or (have and room < len(idx) - start):  # does not fit behind what is there: next free port
+                            if have and (d['want'] or chain or a):
+                                self.warnings.append('%s does not fit on port %d, so it moved to the next free port.' % (name, port + 1))
+                            port = len(used)
+                            room = self.cap // ch
+                        n = min(room, len(idx) - start)
+                        if port >= MAX_PORTS:
+                            raise ValueError('this design needs more than %d ports' % MAX_PORTS)
+                        b = place(port, n, ch)
+                        part = idx[start:start + n]
+                        if not b:
+                            starts.add((run[a][0],) + part[0])
+                        ks = list(dict.fromkeys(k for k, _ in part))
+                        self.segments.append(dict(shape=run[a][0], port=port, byte=b, count=n, order=e['order'], first=first + start, strings=[k + 1 for k in ks],
+                                                  flipped=[k + 1 for k in ks if way[k]], copies=len(range(ks[0], S, e['groups'])) if same else 1, volts=e['led']['volts']))
+                        entries.append((port, b, run[a][0], part, e['coords'], strs, e['groups'] if same else None))
+                        start += n
+                        if start < len(idx):
+                            split = True
+                            port = len(used)
+                    if split:
+                        self.warnings.append('%s is longer than one port can drive, so it is split. Run a new data wire to each split point in the wiring list.' % name)
+                    first += len(idx)
+                    a = z
+                nxt = port + 1
+        for q, e in zip(self.shapes, pre):
+            spacing = e['led']['spacing']
+            if e['fit'] == 'count' and q['actual'] > spacing / 1000 * 1.02 and q['leds'] > q['strings']:
+                self.warnings.append('%s: the LEDs are %.0f mm apart but %s are made with %.0f mm. Add LEDs, or pick a wider spacing.'
+                                     % (q['name'], q['actual'] * 1000, 'these LEDs', spacing))
+        self.warnings = list(dict.fromkeys(self.warnings))
+        self.wires = self._drawing(pre, runs_of, made, starts)
 
         # flat pixel order: port, then position on the port
         order_ = sorted(range(len(entries)), key=lambda i: entries[i][:2])
@@ -386,6 +403,97 @@ class Compiled:
             if len(v) > 1:
                 self.warnings.append('Port %d has LEDs with different voltages on it. Join only the data and ground wires between them.' % (p + 1))
         self._spaces, self._seen = {}, {}
+
+    def _join(self, pre, joins):
+        """Port runs [[(shape, string, runs backwards)]] for each shape, after the joins made by hand. A join links the end of one string to another."""
+        nxt, prev, rev, rank = {}, {}, {}, {}
+        for si, d in enumerate(pre):
+            for run in d['runs']:
+                last = None
+                for k, back in run:
+                    n = (si, k)
+                    rev[n], prev[n], rank[n] = back, last, len(rank)
+                    if last:
+                        nxt[last] = n
+                    last = n
+        ids, made = {s['id']: i for i, s in enumerate(self.shapes)}, set()
+
+        def find(text):
+            sid, _, k = str(text or '').rpartition(':')
+            n = (ids.get(sid), int(k) if k.isdigit() else -1)
+            return n if n in rev else None
+        for j in [j for j in (joins or [])[:5000] if isinstance(j, dict)]:
+            b, a = find(j.get('to')), find(j.get('from'))
+            if b is None or j.get('from') and a is None:              # a string that is no longer there
+                continue
+            if any(n and pre[n[0]]['same'] for n in (a, b)):
+                self.warnings.append('Strings split from one wire can\'t be joined by hand. Change how their strings are joined in Wiring first.')
+                continue
+            at = a
+            while at and at != b:
+                at = prev[at]
+            if at:                                                     # b already leads to a
+                self.warnings.append('A join was left out because it would make a loop.')
+                continue
+            if prev[b]:
+                nxt.pop(prev[b])
+            if a and a in nxt:
+                prev[nxt[a]] = None
+                made.discard(nxt.pop(a))
+            prev[b], rev[b] = a, bool(j.get('rev'))
+            made.discard(b)
+            if a:
+                nxt[a] = b
+                made.add(b)
+        out = [[] for _ in pre]
+        for n in sorted((n for n in rank if not prev[n]), key=rank.get):
+            run, m = [], n
+            while m:
+                run.append(m + (rev[m],))
+                m = nxt.get(m)
+            out[n[0]].append(run)
+        return out, made
+
+    def _power(self, si, e, run):
+        """Where power goes in: at the start of a string when the ones before it use up a feed, and along strings that are too long."""
+        limit, strs, shape = e['tap'], e['strs'], self.shapes[si]
+        for copy in (range(len(range(run[0][1], len(strs), e['groups']))) if e['same'] else [0]):
+            tap = None
+            for _, k, back in run:
+                k += copy * e['groups']
+                n = len(strs[k])
+                parts = -(-n // limit)
+                if parts == 1 and tap and tap['px'] + n <= limit:
+                    tap['px'] += n
+                    continue
+                for j in range(parts):
+                    a, b = j * n // parts, (j + 1) * n // parts
+                    tap = dict(shape=si, string=k + 1, pixel=n - a if back else a + 1, px=b - a, at=strs[k][n - 1 - a if back else a])
+                    self.taps.append(tap)
+                if parts > 1:
+                    tap = None
+        mine = [t['px'] for t in self.taps if t['shape'] == si]
+        shape['feeds'], shape['feed_px'] = len(mine), max(mine)
+
+    def _drawing(self, pre, runs_of, made, starts):
+        """Every string from where data enters to where it leaves, and the wires between them, for the 3D view."""
+        dot = lambda p: [round(float(v), 4) for v in p]                # noqa: E731
+        strings, links = [], []
+        for run in (r for rs in runs_of for r in rs):
+            last = None
+            for si, k, back in run:
+                e = pre[si]
+                for kk in (range(k, len(e['strs']), e['groups']) if e['same'] else [k]):
+                    q = e['strs'][kk][::-1] if back else e['strs'][kk]
+                    m = max(0, (len(q) - 1) // 2)
+                    strings.append(dict(shape=si, str=kk, rev=back, a=dot(q[0]), b=dot(q[-1]), mid=[dot(q[m]), dot(q[min(m + 1, len(q) - 1)])], fed=last is not None, same=e['same']))
+                    if kk != k:
+                        links.append(dict(a=dot(e['strs'][k][0]), b=dot(q[0]), kind='split'))
+                q = e['strs'][k][::-1] if back else e['strs'][k]
+                if last is not None and (si, k, len(q) - 1 if back else 0) not in starts:
+                    links.append(dict(a=dot(last), b=dot(q[0]), kind='hand' if (si, k) in made else 'run'))
+                last = q[-1]
+        return dict(strings=strings, links=links)
 
     @staticmethod
     def _native(sh, prm, strs, raw, k, groups, pitch):

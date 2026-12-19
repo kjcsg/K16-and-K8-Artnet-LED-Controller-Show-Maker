@@ -83,7 +83,7 @@ async def compile_layout(request: Request):
     return dict(pos=np.round(comp.led_pos, 4).ravel().tolist(), px=comp.led_px.tolist(), shape=comp.led_shape.tolist(), pixels=comp.M, ports=comp.ports,
                 port=(comp.f['port'][comp.led_px] + 1).tolist() if comp.M else [],
                 str=comp.f['str'][comp.led_px].tolist() if comp.M else [], idx=comp.f['idx'][comp.led_px].tolist() if comp.M else [],
-                warnings=comp.warnings, plan=plan.make(comp, tree, (body.get('layout') or {}).get('plan')))
+                wires=comp.wires, warnings=comp.warnings, plan=plan.make(comp, tree, (body.get('layout') or {}).get('plan')))
 
 
 @app.post('/api/area')

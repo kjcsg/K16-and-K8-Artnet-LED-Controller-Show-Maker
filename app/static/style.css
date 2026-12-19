@@ -133,3 +133,7 @@ body:not([data-studio=paint]) .vtools .paint-only + button { border-radius: 6px 
 .film { display: flex; gap: 3px; flex-wrap: wrap; } .film button { padding: 3px 9px; font-size: 12px; } .film button.on { background: #2b4a6b; border-color: #4a78a8; }
 .quick { margin: 4px 0 10px; } .quick .swatch { padding: 0; cursor: pointer; } .thumb { display: flex; gap: 10px; align-items: center; margin: 8px 0; } .thumb img { max-width: 110px; max-height: 80px; background: #000; border-radius: 4px; image-rendering: pixelated; }
 .crow { justify-content: space-between; padding: 5px 0; border-bottom: 1px solid var(--line); }
+
+.caution { background: #ffd84d; color: #2a2200; border-radius: 8px; padding: 10px 14px; margin: 16px 0; font-size: 14px; line-height: 1.5; } .taps summary { color: var(--text); }
+@media print { .caution { background: #ffd84d !important; print-color-adjust: exact; -webkit-print-color-adjust: exact; } }
+.joinbar { position: static; margin: 0 0 8px; } .joinbar span { flex: 1 1 340px; }

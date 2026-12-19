@@ -39,7 +39,7 @@ def make(comp, tree, opts=None):
     for s in comp.shapes:
         led = s['led']
         watts = s['leds'] * led['watts'] * level
-        per_feed = min(led['inject'], math.ceil(s['leds'] / max(s['feeds'], 1))) * led['watts'] * level / led['volts']
+        per_feed = s['feed_px'] * led['watts'] * level / led['volts']
         awg, drop, ok = wire(per_feed, led['volts'], feed, loss)
         fuse = next((f for f in FUSES if f >= per_feed * 1.25), FUSES[-1])
         items.append(dict(id=s['id'], name=s['name'], type=s['type'], led=led['label'], strings=s['strings'], per_string=s['per_string'], leds=s['leds'],
@@ -71,9 +71,11 @@ def make(comp, tree, opts=None):
     total = sum(p['watts'] for p in power.values())
     most = max(comp.used, default=0)
     D = comp.dev['ports']
-    wiring = [dict(controller=s['port'] // D + 1, port=s['port'] % D + 1, shape=comp.shapes[s['shape']]['name'], shape_id=comp.shapes[s['shape']]['id'], strings=s['strings'], first=s['first'] + 1,
+    wiring = [dict(controller=s['port'] // D + 1, port=s['port'] % D + 1, shape=comp.shapes[s['shape']]['name'], shape_id=comp.shapes[s['shape']]['id'], strings=s['strings'], flipped=s['flipped'], first=s['first'] + 1,
                    last=s['first'] + s['count'], pixels=s['count'], copies=s['copies'], order=s['order'], after=s['byte'] > 0) for s in comp.segments]
-    return dict(items=items, supplies=supplies, shop=out_shop, watts=total, mains=dict(v120=total / 0.85 / 120, v230=total / 0.85 / 230),
+    taps = [dict(shape=comp.shapes[t['shape']]['name'], string=t['string'], pixel=t['pixel'], px=t['px'], volts=comp.shapes[t['shape']]['led']['volts'],
+                 amps=t['px'] * comp.shapes[t['shape']]['led']['watts'] * level / comp.shapes[t['shape']]['led']['volts'], at=[round(float(v), 4) for v in t['at']]) for t in comp.taps]
+    return dict(taps=taps, items=items, supplies=supplies, shop=out_shop, watts=total, mains=dict(v120=total / 0.85 / 120, v230=total / 0.85 / 230),
                 leds=len(comp.led_px), pixels=comp.M, ports=comp.ports, wiring=wiring, level=level * 100, reserve=reserve * 100, feed=feed,
                 controllers=[dict(id=k, label=d['short'], ports=d['ports'], count=max(1, -(-comp.ports // d['ports'])))
                              for k, d in devices.DEVICES.items() if k != 'k8card'],

@@ -47,7 +47,7 @@ Everything saves by itself. Use the arrows in the header, or Ctrl+Z and Ctrl+Y, 
 
 ## 1. Design your display
 
-![Designing a house front, with port numbers shown](screenshots/design.png)
+![Designing a house front, with data wiring and power taps shown](screenshots/design.png)
 
 **Add a shape** from the list on the left. There are straight lines, arches, circles, rectangles, stars, hearts, candy canes,
 spirals, trees, matrices, curtains and icicles, starbursts, balls and boxes. For anything else, choose **Custom path** and
@@ -70,12 +70,39 @@ spreads a fixed count over the shape instead.
 |---|---|
 | First port | Puts the shape on a port you pick |
 | Strings per port | How many strings of a tree, matrix or curtain share one port |
-| Strings that share a port are | *One after another* joins them end to end. *Split from one wire* shows the same picture on each |
-| Every second string runs back | For zigzag wiring, such as most matrices |
+| How strings are joined | See the next section |
+| Pixels between power taps | How many pixels one power connection feeds. 0 uses the usual number for the LED type |
 | Continue from the shape above | Joins this shape to the end of the previous one on the same port |
 | Data enters at the other end | Flips the direction |
 
-Tick **Port numbers** to see where each port's data wire goes in.
+### Join strings and see the wiring
+
+![A curtain with strings joined in pairs, showing data direction and power taps](screenshots/wiring.png)
+
+**How strings are joined** sets the wiring for a whole tree, matrix or curtain:
+
+| Choice | What it means |
+|---|---|
+| Not joined | Every string has its own port |
+| Up one string, down the next | The end of one string connects to the string beside it, which is flipped. Data goes up one and down the next |
+| End to start | Every string faces the same way, so a data wire runs back from the end of one to the start of the next |
+| Split from one wire | One port feeds several strings at once, and they all show the same picture |
+
+Use **Strings per port** to set how many strings are in each chain. Flipping a string changes its wiring, not the picture.
+
+To join strings one at a time, click **Join strings** above the 3D view:
+
+1. Click a yellow end, where data leaves a string.
+2. Click an end of the next string. Data goes in at the end you click, so click its far end to flip it. It can belong to another shape.
+3. Click a green end to cut a join, or to flip a string that isn't joined to anything before it.
+
+Zoom in, or use the **Top** view, if the ends are close together. **Undo** works here too.
+
+Tick **Data wiring** to see where each port goes in, an arrow on every string for its data direction, and the wires between
+strings. Blue arrows are flipped strings. Tick **Power taps** to see where to connect power and how many amps go in at each point.
+
+The app assumes that joining strings joins their power wires as well as data, and adds a tap before too many pixels share one. If two
+neighbouring taps use different power supplies, cut the positive wire between them, and keep the grounds joined.
 
 ### Move around the 3D view
 
@@ -89,7 +116,10 @@ Tick **Port numbers** to see where each port's data wire goes in.
 | Show everything | **Fit** button | **Fit** button | F |
 
 The buttons above the view pick what a plain drag does, and jump to the front, side, top or 3D view. Click
-**Perspective** to switch to a flat view, which is handy for lining things up. **Spin** turns the display slowly.
+**Perspective** to switch to **Flat** and back. **Spin** turns the display slowly.
+
+- **Perspective** shows depth like your eye does, so closer lights look bigger.
+- **Flat** draws everything at one scale, like a blueprint. It's handy for lining things up.
 
 ## 2. Animate it
 
@@ -164,7 +194,8 @@ The **Build plan** tab adds up the whole design:
 - LEDs, length, watts and amps for each shape
 - What to buy: strings or reels, power supplies and controllers
 - Power feeds, wire gauge, voltage drop and fuse size
-- Which shape, string and LED range goes on each port
+- Where to connect power: the string, the pixel and the amps for every tap
+- Which shape, string and LED range goes on each port, in wiring order, with flipped strings marked
 
 Set the brightest level you'll run, how much spare supply capacity you want, the distance from the supply to the lights, and a supply size if you
 already own some. **Download CSV** opens in any spreadsheet.
@@ -190,7 +221,24 @@ Set up the controller first. These steps come from the K16 manual:
 | H | Points per port | The value the app shows: H170, H340, H510, H680 or HA20 |
 | C | Last part of the controller's IP address | Any free address on your network, such as C192 for 192.168.1.192 |
 | d | Channels per universe | d510, to match the app |
-| F | Most universes in use | Leave at the default, F256 |
+| F | The most universes the controller will use | Leave at the default, F256 |
+
+**What F means.** Art-Net sends light data in blocks called universes. With d510, one universe holds 170 RGB pixels. The F setting is
+the limit on how many universes can be used in total: F008, F016, F032, F064, F096, F128, F192 or F256. F256 allows 256 universes, or
+43,520 RGB pixels.
+
+It's only a limit. It doesn't change brightness or speed, and a high value is fine for a small display. If F is too low, the lights past the limit won't
+get any data. To work out what you need, multiply the ports by the universes for each port:
+
+| Points per port | Universes per port | 8 ports | 16 ports |
+|---|---|---|---|
+| H170 | 1 | 8 | 16 |
+| H340 | 2 | 16 | 32 |
+| H510 | 3 | 24 | 48 |
+| H680 | 4 | 32 | 64 |
+| HA20 | 6 | 48 | 96 |
+
+The limit covers every controller chained on the same network line, so add them up. Four K16s at H680 use all 256.
 
 The first three parts of the address must match your network. If several controllers are chained from **NET OUT** to
 **NET IN**, only the first one needs setting up.
