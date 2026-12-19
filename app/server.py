@@ -18,9 +18,11 @@ import effects
 import layout
 import ledimport
 import leds
+import media
 import plan
 import render
 import starter
+import studio
 
 DATA = os.environ.get('DATA', '/data')
 SHOWS = os.path.join(DATA, 'shows')
@@ -29,7 +31,8 @@ os.makedirs(SHOWS, exist_ok=True)
 SNAPS = os.path.join(EXPORTS, 'snapshots')     # show settings saved at export time, named by the file's tag
 IMPORTS = render.IMPORTS                         # uploaded .led files that are used as recordings
 MAX_UPLOAD = 4 << 30
-for d in (EXPORTS, SNAPS, IMPORTS):
+CLIPS = os.path.join(DATA, 'clips')              # clips saved by name, for use in any show
+for d in (EXPORTS, SNAPS, IMPORTS, CLIPS, media.FOLDER):
     os.makedirs(d, exist_ok=True)
 HERE = os.path.dirname(os.path.abspath(__file__))
 MAX_PREVIEW_FRAMES = 1200
@@ -79,7 +82,83 @@ async def compile_layout(request: Request):
     tree, comp = await run_in_threadpool(setup_of, body)
     return dict(pos=np.round(comp.led_pos, 4).ravel().tolist(), px=comp.led_px.tolist(), shape=comp.led_shape.tolist(), pixels=comp.M, ports=comp.ports,
                 port=(comp.f['port'][comp.led_px] + 1).tolist() if comp.M else [],
+                str=comp.f['str'][comp.led_px].tolist() if comp.M else [], idx=comp.f['idx'][comp.led_px].tolist() if comp.M else [],
                 warnings=comp.warnings, plan=plan.make(comp, tree, (body.get('layout') or {}).get('plan')))
+
+
+@app.post('/api/area')
+async def clip_area(request: Request):
+    """Body: {tree, layout, clip}. The pixels a clip lights, and the flat area its pictures and pieces are placed on."""
+    body = await request.json()
+    _, comp = await run_in_threadpool(setup_of, body)
+    clip = body.get('clip') or {}
+    p = clip.get('params') or {}
+    S, sel = comp.space('each', clip.get('targets') or None, layout.part_of(clip))
+    boxes = S.boxes(bool(p.get('each')))
+    view = p.get('view') if p.get('view') in studio.VIEWS else 'front'
+    return dict(px=sel.tolist(), area=studio.area(boxes[0][1], boxes[0][2], view) if boxes else None)
+
+
+@app.get('/api/clips')
+def list_clips():
+    out = []
+    for fn in sorted(os.listdir(CLIPS)):
+        if fn.endswith('.json'):
+            with open(os.path.join(CLIPS, fn)) as f:
+                out.append(dict(name=fn[:-5], clip=json.load(f)))
+    return out
+
+
+@app.put('/api/clips/{name}')
+async def put_clip(name: str, request: Request):
+    clip = await request.json()
+    if not isinstance(clip, dict) or clip.get('effect') not in effects.EFFECTS:
+        raise HTTPException(400, 'bad clip')
+    p = os.path.join(CLIPS, safe(name) + '.json')
+    with open(p + '.tmp', 'w') as f:
+        json.dump(clip, f)
+    os.replace(p + '.tmp', p)
+    return dict(ok=True, name=safe(name))
+
+
+@app.delete('/api/clips/{name}')
+def delete_clip(name: str):
+    p = os.path.join(CLIPS, safe(name) + '.json')
+    if os.path.exists(p):
+        os.remove(p)
+    return dict(ok=True)
+
+
+@app.get('/api/media')
+def list_media():
+    return media.catalog()
+
+
+@app.get('/api/media/{id}/thumb')
+def media_thumb(id: str):
+    try:
+        return Response(media.thumb(id), media_type='image/png')
+    except ValueError as e:
+        raise HTTPException(404, str(e))
+
+
+@app.post('/api/media')
+async def add_media(request: Request, filename: str = 'picture'):
+    """Body: the raw picture, GIF or video file."""
+    tmp, size = os.path.join(media.FOLDER, uuid.uuid4().hex + '.part'), 0
+    try:
+        with open(tmp, 'wb') as f:
+            async for chunk in request.stream():
+                size += len(chunk)
+                if size > media.MAX_UPLOAD:
+                    raise HTTPException(413, 'the file is larger than 300 MB')
+                f.write(chunk)
+        return await run_in_threadpool(media.add, tmp, filename)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
 
 
 @app.get('/api/effects')

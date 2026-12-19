@@ -200,6 +200,22 @@ class Space:
         self.port, self.at, self.plen = port, at, plen                # for the string tester
         self.M = len(port)
         self.ports = int(port.max()) + 1 if self.M else 1
+        self.boxes = None                                             # set by Compiled.space, for studio.py
+
+    def locate(self, comp, sel):
+        """Real positions, for the clips that place things on the design."""
+        f = comp.f
+        self.flat, self.pos, self.shape, self.str, self.idx = sel, f['pos'][sel], f['shape'][sel], f['str'][sel], f['idx'][sel]
+        self.ids = [s['id'] for s in comp.shapes]
+        self.pitch = float(np.median(np.array([s['actual'] for s in comp.shapes])[self.shape])) if len(sel) else 0.1
+        lit = np.isin(comp.led_px, sel)                              # every light, including strings that share data
+
+        def box(which):
+            q = comp.led_pos[which]
+            return q.min(0), q.max(0)
+        self.seen = lambda view: comp.seen(view)[sel]
+        self.boxes = lambda each: ([(np.nonzero(self.shape == i)[0],) + box(lit & (comp.led_shape == i)) for i in np.unique(self.shape)] if each
+                                   else [(np.arange(len(sel)),) + box(lit)] if len(sel) else [])
 
     @staticmethod
     def regular(C, N):
@@ -320,7 +336,7 @@ class Compiled:
 
         # flat pixel order: port, then position on the port
         order_ = sorted(range(len(entries)), key=lambda i: entries[i][:2])
-        f = dict(c=[], h=[], col=[], pix=[], span=[], along=[], port=[], at=[], shape=[], pos=[])
+        f = dict(c=[], h=[], col=[], pix=[], span=[], along=[], str=[], idx=[], fold=[], port=[], at=[], shape=[], pos=[])
         lp, li, ls = [], [], []
         flat = 0
         by_port = {}
@@ -335,6 +351,9 @@ class Compiled:
                 for key in ('c', 'h', 'col', 'pix', 'span', 'along'):
                     f[key].append(c[key][w])
                 f['pos'].append(strs[k][w])
+                f['str'].append(np.full(len(w), k))
+                f['idx'].append(w)
+                f['fold'].append(np.full(len(w), groups or 0))            # string k also feeds strings k + fold, k + 2 fold...
                 base = flat + int(np.nonzero(ks == k)[0][0])
                 for kk in (range(k, len(strs), groups) if groups else [k]):      # strings that share this data
                     ok = w < len(strs[kk])
@@ -351,7 +370,7 @@ class Compiled:
         cat = lambda v, w=1: np.concatenate(v) if v else np.zeros((0, 3) if w == 3 else 0)      # noqa: E731
         self.M = flat
         self.f = {k: cat(v, 3 if k == 'pos' else 1) for k, v in f.items()}
-        for k in ('port', 'at', 'shape', 'col', 'pix'):
+        for k in ('port', 'at', 'shape', 'col', 'pix', 'str', 'idx', 'fold'):
             self.f[k] = self.f[k].astype(np.int64)
         self.f['plen'] = np.array([by_port[p] for p in self.f['port'].tolist()], np.int64)
         self.led_pos, self.led_px, self.led_shape = cat(lp, 3), cat(li).astype(np.int64), cat(ls).astype(np.int64)
@@ -366,7 +385,7 @@ class Compiled:
         for p, v in sorted(mixed.items()):
             if len(v) > 1:
                 self.warnings.append('Port %d has LEDs with different voltages on it. Join only the data and ground wires between them.' % (p + 1))
-        self._spaces = {}
+        self._spaces, self._seen = {}, {}
 
     @staticmethod
     def _native(sh, prm, strs, raw, k, groups, pitch):
@@ -398,9 +417,27 @@ class Compiled:
             out['c'] = u * (n - 1) / n if n > 1 else u
         return out
 
-    def space(self, mapping='each', targets=None):
+    def _inside(self, part):
+        """Pixels on strings a to b, between pixel p and pixel q of each string (all counted from 1)."""
+        a, b, p, q = part
+        f = self.f
+        k, fold = f['str'] + 1, np.maximum(f['fold'], 1)
+        n = np.array([s['strings'] for s in self.shapes], np.int64)[f['shape']] if self.M else k
+        k = np.where(f['fold'] > 0, k + np.maximum(0, -(-(a - k) // fold)) * fold, k)
+        return (k >= a) & (k <= np.minimum(b, n)) & (f['idx'] + 1 >= p) & (f['idx'] + 1 <= q)
+
+    def seen(self, view):
+        """One position for each pixel. When strings share data, it is the copy nearest to someone looking from that side."""
+        axis = {'side': 0, 'top': 1}.get(view, 2)
+        if axis not in self._seen:
+            o = np.lexsort((np.round(self.led_pos[:, axis], 4), self.led_px))
+            last = np.searchsorted(self.led_px[o], np.arange(self.M), side='right') - 1
+            self._seen[axis] = self.led_pos[o[last]]
+        return self._seen[axis]
+
+    def space(self, mapping='each', targets=None, part=None):
         """(Space, flat pixel numbers) for an effect. targets: shape ids, or None for everything."""
-        key = (mapping, tuple(targets) if targets else None)
+        key = (mapping, tuple(targets) if targets else None, part)
         if key in self._spaces:
             return self._spaces[key]
         f = self.f
@@ -409,10 +446,26 @@ class Compiled:
             sel = np.nonzero(np.isin(f['shape'], ids))[0]
         else:
             sel = np.arange(self.M)
+        if part:
+            sel = sel[self._inside(part)[sel]]
         g = {k: v[sel] for k, v in f.items()}
         c, h, col, span = g['c'], g['h'], g['col'], g['span']
+        if part and mapping in ('each', 'strings'):                   # the effect fills the chosen part, not the whole string
+            h, c, span, along = h.astype(float), c.astype(float), span.astype(float), g['along'].astype(float)
+            for i in np.unique(g['shape']):
+                m = g['shape'] == i
+                for v in (h, along):
+                    lo, size = v[m].min(), v[m].max() - v[m].min()
+                    if size > 1e-9:
+                        v[m] = (v[m] - lo) / size
+                        if v is h:
+                            span[m] *= size
+                cols = np.unique(c[m])
+                if len(cols) > 1:
+                    c[m] = (c[m] - cols[0]) / (cols[-1] - cols[0]) * (1 - 1 / len(cols))
+            g['along'] = along
         if mapping in ('across', 'around') and len(sel):
-            p = g['pos']
+            p = self.seen('front')[sel] if mapping == 'across' else g['pos']
             lo, hi = p.min(0), p.max(0)
             size = np.maximum(hi - lo, 1e-6)
             h = (p[:, 1] - lo[1]) / size[1] if hi[1] - lo[1] > 1e-3 else np.zeros(len(p))
@@ -428,8 +481,22 @@ class Compiled:
         elif mapping == 'strings' and len(sel):
             h = g['along']
             c = col / (col.max() + 1)
-        self._spaces[key] = (Space(c, h, col, g['pix'], span, g['port'], g['at'], g['plen']), sel)
+        space = Space(c, h, col, g['pix'], span, g['port'], g['at'], g['plen'])
+        space.locate(self, sel)
+        if len(self._spaces) > 60:
+            self._spaces.clear()
+        self._spaces[key] = (space, sel)
         return self._spaces[key]
+
+
+def part_of(clip):
+    """(first string, last string, first pixel, last pixel) a clip is limited to, or None."""
+    p = clip.get('part')
+    if not p:
+        return None
+    v = tuple(int(num(p.get(k), 1, 100000, d)) for k, d in (('s0', 1), ('s1', 100000), ('p0', 1), ('p1', 100000)))
+    v = (min(v[:2]), max(v[:2]), min(v[2:]), max(v[2:]))
+    return None if v == (1, 100000, 1, 100000) else v
 
 
 _cache = OrderedDict()

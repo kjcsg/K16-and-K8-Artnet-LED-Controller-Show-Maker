@@ -1,6 +1,6 @@
 # LED Show Maker. Build from the repository root: docker build -f app/Dockerfile .
 FROM python:3.12-slim
-RUN pip install --no-cache-dir numpy==2.* pycryptodome==3.* fastapi==0.115.* uvicorn==0.32.*
+RUN pip install --no-cache-dir numpy==2.* pycryptodome==3.* fastapi==0.115.* uvicorn==0.32.* pillow==12.* av==16.*
 COPY k16tool /opt/k16/k16tool
 COPY app /opt/k16/app
 WORKDIR /opt/k16/app

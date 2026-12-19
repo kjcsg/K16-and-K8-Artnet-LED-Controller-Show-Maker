@@ -9,11 +9,13 @@ don't need LedMagic or Windows.
 - **Design any shape:** trees, rooflines, windows, arches, stars, matrices, icicles, or a path you draw yourself
 - **Plan the build:** LED counts, power supplies, controllers, feed wires, fuses and a port-by-port wiring list
 - **Animate it** with clips and layers, aimed at all of the display or just some shapes
+- **Make your own clips** with a motion builder, by painting the lights, or from a picture, GIF or video
 - **Test it live** over Art-Net before you touch the SD card
 - **Export** `.led` card files, and import them again later
 
 Contents: [Run it](#run-it) · [Quick start](#quick-start) · [Design](#1-design-your-display) · [3D view](#move-around-the-3d-view) ·
-[Animate](#2-animate-it) · [Build plan](#3-check-the-build-plan) · [Live test](#4-test-it-live-over-art-net) ·
+[Animate](#2-animate-it) ·
+[Make your own clips](#make-your-own-clips) · [Build plan](#3-check-the-build-plan) · [Live test](#4-test-it-live-over-art-net) ·
 [SD card](#5-put-it-on-the-sd-card) · [Controllers](#which-controllers-work)
 
 ## Run it
@@ -98,12 +100,54 @@ another and then loop. Each clip is an effect (spiral, twinkle, chase, snow, fir
 fade-in.
 
 - **Lights:** choose which shapes a clip plays on.
+- **Use only some strings or pixels:** limit a clip to a range of strings, and to a start and end pixel on each one.
 - **Spread the effect:** run it on each shape separately, across the whole picture as seen from the front, around the whole
   design, or along each string.
 - **Play at the same time as the clip above:** turns a clip into a layer. Use it to give the star its own effect while the tree does
   something else. A layer can cover what is underneath or add its light to it.
 
 Colours have a separate white slider for the white LED in RGBW pixels.
+
+### Make your own clips
+
+Pick one of these under **Make your own** in a clip's effect list. The designer opens on the 3D view. Click **Done** to go back.
+
+| | How it works | Good for |
+|---|---|---|
+| **Motion builder** (assisted) | You place pieces and say where they start and end. The app works out the motion between | Anything that moves |
+| **Paint by hand** (fully manual) | You colour the lights yourself, one frame at a time | Full control of every light |
+| **Picture, GIF or video** (import) | You import a file, then place, size and rotate it | Logos, text, flames, ready-made animations |
+
+#### Motion builder
+
+![Motion builder with a moving ornament, a band and sparkles](screenshots/motion.png)
+
+1. Choose **Add a piece**: a ball, ring, band, stripes, bar, sparkles or background colour. It comes with a simple motion.
+2. Pause, move the time slider, then drag the piece to where it should be at that moment. Yellow dots size it and the blue dot turns it.
+3. Each change makes a dot on the timeline below the view. Drag a dot to change its time, or click an empty spot to add one.
+
+Colour, size and brightness can change over time too. Set the trail, soft edge and what happens after the last dot further down the panel.
+
+#### Paint by hand
+
+![Painting a tree by hand](screenshots/paint.png)
+
+Drag over the lights to colour them, or colour a whole string or shape with one click. Drag with the right button to look around.
+**Copy frame** starts the next frame from the current one, and **Shift** moves the painting along the strings, which makes
+quick chases. Set how long each frame shows, and whether frames jump or fade. Lights you leave unpainted show the layer underneath.
+
+#### Picture, GIF or video
+
+![Placing a heart picture on a matrix](screenshots/picture.png)
+
+Choose a file, then drag it into place, pull a yellow corner to size it, and use the blue dot to turn it. It can also drift, repeat
+across the display, or let the layer underneath show through its dark parts. Files can be up to 300 MB, and the first 2 minutes of a
+video are used, without sound. Bold shapes work best.
+
+**Seen from** sets which side the motion builder and pictures are laid out on: the front, the side, above, or wrapped around the display. When strings
+share one wire, the picture is laid out on the strings nearest that side, and repeats on the strings they share with.
+
+**Save to My clips** keeps any clip under a name, and **My clips** adds it to any show. Painted clips only fit the design they were painted on.
 
 ### Test your strings
 

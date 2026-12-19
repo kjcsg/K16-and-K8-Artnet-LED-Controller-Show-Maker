@@ -5,7 +5,7 @@ const PER_PORT = [1, 2, 3, 4, 6], H_CODE = { 1: 'H170', 2: 'H340', 3: 'H510', 4:
 const errText = (e) => { try { return JSON.parse(e.message).detail || e.message; } catch (_) { return e.message; } };
 function livePerPort() { const L = show.live || {}, need = LAY.plan ? LAY.plan.port.bytes : 0; return +L.perPort || PER_PORT.find((n) => n * (+L.channels || 510) >= need) || 6; }
 async function liveSend(open) {
-  const program = liveProgram || show.programs[selProg];
+  const program = liveProgram || previewProgram();
   if (!program) return;
   try {
     await api('POST', '/api/live', { show: { tree: show.tree, layout: show.layout, live: show.live }, program, pos: liveProgram ? 0 : PV.pos / show.tree.fps, freeze: !PV.playing && !liveProgram });

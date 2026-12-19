@@ -351,6 +351,24 @@ def tester(t, S, p, seed):
     return (on[..., None] * col[:, None, :]).astype(np.float32)[:, None]
 
 
+_VIEW = [P('view', 'hidden', 'front'), P('each', 'hidden', False)]
+
+
+def _studio(t, S, p, seed):
+    raise RuntimeError('drawn by studio.py')
+
+
+effect('motion', 'Motion builder (assisted)', [P('pieces', 'hidden', [])] + _VIEW,
+       'You place pieces and say where they start and end. The app works out the motion in between.')(_studio)
+effect('paint', 'Paint by hand (fully manual)', [P('frames', 'hidden', [dict(s=0.5, px={})]), P('change', 'hidden', 'jump')],
+       'You colour the lights yourself, one frame at a time.')(_studio)
+effect('picture', 'Picture, GIF or video (import)', [P('media', 'hidden', '')] + _VIEW + [
+    P('x', 'hidden', 0.5), P('y', 'hidden', 0.5), P('w', 'hidden', 1), P('turn', 'hidden', 0), P('stretch', 'hidden', 1), P('flip', 'hidden', False), P('tile', 'hidden', False),
+    P('black', 'hidden', False), P('vx', 'hidden', 0), P('vy', 'hidden', 0), P('speed', 'hidden', 1), P('play', 'hidden', 'repeat')],
+       'You import a file, then place, size and rotate it on the lights.')(_studio)
+STUDIO = ('motion', 'paint', 'picture')
+
+
 @effect('recording', 'Imported recording', [
     P('start', 'number', 0, 'First frame', min=0, max=9999999, step=1),
     P('frames', 'number', 1, 'Frames to play (then it repeats)', min=1, max=9999999, step=1)],
@@ -375,5 +393,5 @@ def render_clip(clip, t, S):
 
 
 def catalog():
-    return [dict(name=k, label=v['label'], desc=v['desc'], params=v['params'], hidden=(k == 'recording'))
+    return [dict(name=k, label=v['label'], desc=v['desc'], params=v['params'], hidden=(k == 'recording'), studio=(k in STUDIO))
             for k, v in EFFECTS.items()]

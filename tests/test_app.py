@@ -18,9 +18,11 @@ import devices          # noqa: E402
 import effects          # noqa: E402
 import layout           # noqa: E402
 import ledimport        # noqa: E402
+import media            # noqa: E402
 import plan             # noqa: E402
 import render           # noqa: E402
 import starter          # noqa: E402
+import studio           # noqa: E402
 
 
 def clip(effect, duration, **params):
@@ -182,7 +184,104 @@ def check_tester():
     print('ok string tester')
 
 
+def check_parts():
+    """A clip on strings 2-3 and pixels 5-10 lights those and nothing else."""
+    tree = render.tree_of(dict(tree=dict(device='k16', lights=1024)))
+    for share, per in (('one after another', 2), ('same data', 2)):
+        show = dict(layout=dict(shapes=[shape('matrix', share=share, perPort=per, fit='count', count=20, params=dict(strings=8, width=2, height=1, run='up and down'))]))
+        comp = layout.of_show(show, tree)
+        c = dict(clip('solid', 1, color=[255, 0, 0, 0]), part=dict(s0=2, s1=3, p0=5, p1=10))
+        on = render.render_program(dict(clips=[c]), tree, 0, 1, comp)[0].any(-1)
+        k, i = comp.f['str'] + 1, comp.f['idx'] + 1
+        assert np.array_equal(on, np.isin(k, (2, 3)) & (i >= 5) & (i <= 10)) and on.sum() == 12
+        if share == 'same data':                                           # string 6 shares its wire with string 2
+            c['part'] = dict(s0=6, s1=6)
+            on = render.render_program(dict(clips=[c]), tree, 0, 1, comp)[0].any(-1)
+            assert np.array_equal(on, k == 2)
+    print('ok strings and pixels')
+
+
+def check_studio():
+    """Motion builder, painting and pictures land on the right lights."""
+    from PIL import Image
+    tree = render.tree_of(dict(tree=dict(device='k16', fps=20)))
+    show = dict(layout=dict(shapes=[shape('matrix', fit='count', count=20, params=dict(strings=20, width=2, height=2, run='up and down'))]))
+    comp = layout.of_show(show, tree)
+    pos = comp.f['pos'] - comp.led_pos.min(0)
+    X, Y = pos[:, 0] / pos[:, 0].max(), pos[:, 1] / pos[:, 1].max()
+
+    def draw(c, frame=0):
+        return render.render_program(dict(clips=[c]), tree, frame, frame + 1, comp)[0]
+    red = [255, 0, 0, 0]
+    ball = dict(type='ball', soft=0, loop='once', ease='steady', keys=[dict(t=0, x=0, y=0, size=0.2, color=red), dict(t=2, x=1, y=1, size=0.2, color=red)])
+    for f, at in ((0, 0), (20, 0.5), (40, 1), (60, 1)):
+        on = draw(clip('motion', 5, pieces=[ball]), f)[:, 0] > 0.5
+        assert on.any() and np.hypot(X[on] - at, Y[on] - at).max() < 0.21, f
+    assert np.array_equal(draw(clip('motion', 9, pieces=[dict(ball, loop='bounce')]), 60), draw(clip('motion', 9, pieces=[dict(ball, loop='bounce')]), 20))
+    for kind in studio.KINDS:
+        for view in studio.VIEWS:
+            for each in (False, True):
+                v = render.render_program(dict(clips=[clip('motion', 2, view=view, each=each, pieces=[dict(ball, type=kind, trail=0.3)])]), tree, 0, 40, comp)
+                assert np.isfinite(v).all() and v.max() <= 1
+    # a tree whose opposite strings share a wire: a ball crosses the whole front, not just one half
+    two = dict(tree=dict(device='k16', ports=12, pixels=50, mirror=2, fps=20))
+    t2 = render.tree_of(two)
+    c2 = layout.of_show({}, t2)
+    wide = [dict(t=0, x=0, y=0.1, size=0.1, color=red), dict(t=2, x=1, y=0.1, size=0.1, color=red)]
+    hits = render.render_program(dict(clips=[clip('motion', 2, pieces=[dict(ball, keys=wide)])]), t2, 0, 40, c2)[..., 0] > 0.5
+    front = c2.seen('front')
+    assert (front[:, 2] > -1e-3).all() and front[:, 0].min() < -1 and front[:, 0].max() > 1
+    assert hits[3:8].any() and hits[33:38].any() and front[hits[3:8].any(0), 0].max() < 0 < front[hits[33:38].any(0), 0].min()
+    # painting: string 3, lights 2 to 4 green, then everything off
+    green = dict(s=0.5, px={'matrix': ['', '', '1:,3:00ff0000']})
+    got = draw(clip('paint', 2, frames=[green, dict(s=0.5, px={})]))
+    assert np.array_equal(got[:, 1] > 0.5, (comp.f['str'] == 2) & (comp.f['idx'] >= 1) & (comp.f['idx'] <= 3))
+    assert not draw(clip('paint', 2, frames=[green, dict(s=0.5, px={})]), 10).any()
+    assert abs(draw(clip('paint', 2, change='fade', frames=[green, dict(s=0.5, px={})]), 5)[:, 1].max() - 0.5) < 0.02
+    under = [clip('solid', 2, color=[0, 0, 255, 0]), dict(clip('paint', 2, frames=[green]), over=True)]     # unpainted lights show the layer below
+    v = render.render_program(dict(clips=under), tree, 0, 1, comp)[0]
+    assert (v[:, 1] > 0.5).sum() == 3 and (v[:, 2] > 0.5).sum() == comp.M - 3
+    # a picture with a red left half and a blue right half
+    with tempfile.TemporaryDirectory() as tmp:
+        media.FOLDER = tmp
+        im = np.zeros((40, 40, 3), np.uint8)
+        im[:, :20, 0] = im[:, 20:, 2] = 255
+        im[:8] = 0
+        Image.fromarray(im).save(tmp + '/a.png')
+        m = media.add(tmp + '/a.png', 'a.png')
+        v = draw(clip('picture', 1, media=m['id']))
+        low = Y < 0.7
+        assert (v[(X < 0.4) & low, 0] > 0.9).all() and (v[(X > 0.6) & low, 2] > 0.9).all() and v[Y > 0.95].max() < 0.1
+        v = draw(clip('picture', 1, media=m['id'], turn=180))                # upside down
+        assert (v[(X > 0.6) & (Y > 0.3), 0] > 0.9).all() and v[Y < 0.05].max() < 0.1
+        v = draw(clip('picture', 1, media=m['id'], w=0.5))
+        assert not v[(X < 0.2) | (X > 0.8)].any() and v[(abs(X - 0.4) < 0.08) & (abs(Y - 0.45) < 0.1), 0].min() > 0.9
+        gif = [Image.new('RGB', (30, 20), c) for c in ('red', 'lime')]
+        gif[0].save(tmp + '/b.gif', save_all=True, append_images=gif[1:], duration=[500, 1000], loop=0)
+        g = media.add(tmp + '/b.gif', 'b.gif')
+        assert g['frames'] == 30 and draw(clip('picture', 3, media=g['id']), 9)[:, 0].max() > 0.9 and draw(clip('picture', 3, media=g['id']), 11)[:, 1].max() > 0.9
+        import av
+        with av.open(tmp + '/c.mp4', 'w') as box:
+            st = box.add_stream('mpeg4', rate=10)
+            st.width, st.height, st.pix_fmt = 64, 48, 'yuv420p'
+            for i in range(20):
+                box.mux(st.encode(av.VideoFrame.from_ndarray(np.full((48, 64, 3), [255 * (i < 10), 0, 255 * (i >= 10)], np.uint8), format='rgb24')))
+            box.mux(st.encode(None))
+        c = media.add(tmp + '/c.mp4', 'c.mp4')
+        assert 36 <= c['frames'] <= 42 and draw(clip('picture', 3, media=c['id']), 5)[:, 0].max() > 0.8 and draw(clip('picture', 3, media=c['id']), 30)[:, 2].max() > 0.8, c
+        with open(tmp + '/x.txt', 'w') as fh:
+            fh.write('not a picture')
+        try:
+            media.add(tmp + '/x.txt', 'x.txt')
+            raise SystemExit('accepted a text file')
+        except ValueError:
+            pass
+    print('ok clip designer')
+
+
 if __name__ == '__main__':
+    check_parts()
+    check_studio()
     check_tester()
     check_plan()
     check_artnet()

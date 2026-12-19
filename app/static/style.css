@@ -121,3 +121,15 @@ summary { cursor: pointer; color: var(--muted); margin: 8px 0; }
   #planBody input, #planBody select { background: none; color: #000; } .scroll { overflow: visible; }
 }
 @media (max-width: 1000px) { #shapePane { order: 1; } #propPane { order: 2; } }
+
+body:not([data-studio=paint]) .paint-only { display: none; } body[data-studio] .noclip { display: none; }
+body:not([data-studio=paint]) .vtools .paint-only + button { border-radius: 6px 0 0 6px; } body[data-studio=paint] .vtools .paint-only + button { border-radius: 0; }
+.stuhead { display: flex; justify-content: space-between; align-items: center; gap: 8px; } .badge { background: #2b4a6b; border-radius: 10px; padding: 2px 8px; font-size: 12px; margin-left: 8px; }
+.opens { width: 100%; margin-bottom: 8px; } .addpiece { width: 100%; background: var(--accent2); margin: 4px 0 8px; } .part summary { margin: 4px 0; }
+#studioBar:not(:empty) { margin: 8px 0 4px; max-height: 190px; overflow-y: auto; }
+.trow { display: flex; gap: 8px; align-items: center; margin: 3px 0; } .tname { width: 110px; flex: none; text-align: left; padding: 2px 8px; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .trow.sel .tname { background: var(--sel); }
+.track { position: relative; flex: 1; height: 20px; background: #12161b; border-radius: 5px; cursor: copy; margin-right: 8px; } .span { position: absolute; left: 0; top: 8px; height: 4px; background: #2f4257; border-radius: 2px; pointer-events: none; }
+.kf { position: absolute; top: 3px; width: 13px; height: 13px; margin-left: -7px; border-radius: 50%; border: 2px solid #fff; cursor: ew-resize; touch-action: none; box-sizing: border-box; } .head { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--accent); pointer-events: none; }
+.film { display: flex; gap: 3px; flex-wrap: wrap; } .film button { padding: 3px 9px; font-size: 12px; } .film button.on { background: #2b4a6b; border-color: #4a78a8; }
+.quick { margin: 4px 0 10px; } .quick .swatch { padding: 0; cursor: pointer; } .thumb { display: flex; gap: 10px; align-items: center; margin: 8px 0; } .thumb img { max-width: 110px; max-height: 80px; background: #000; border-radius: 4px; image-rendering: pixelated; }
+.crow { justify-content: space-between; padding: 5px 0; border-bottom: 1px solid var(--line); }

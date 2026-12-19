@@ -31,7 +31,7 @@ function compileLayout(now) {
       if (designColors()) paintShapes();
       if (now) VIEW.fit();
     } catch (e) { if (ver === layVer) { let m = e.message; try { m = JSON.parse(m).detail; } catch (_) { /* plain text */ } $('#layErr').textContent = m; } }
-    shapeReadout(); updNote(); if (mode === 'plan') renderPlan();
+    if (STU) studioSync(); shapeReadout(); updNote(); if (mode === 'plan') renderPlan();
   };
   if (now) return run();
   layTimer = setTimeout(run, 60);
@@ -371,6 +371,7 @@ function planCsv() {
 // ------------------------------------------------------------------ tabs and buttons
 function setMode(m) {
   if (draft) endDraft(false);
+  if (m !== 'animate') closeStudio();
   mode = ['design', 'animate', 'plan'].includes(m) ? m : 'design'; localStorage.lastMode = mode;
   document.body.dataset.mode = mode;
   document.querySelectorAll('[data-mode-btn]').forEach((b) => b.classList.toggle('on', b.dataset.modeBtn === mode));
@@ -399,5 +400,5 @@ function initDesign() {
       if (s.type === 'path' && selPoint >= 0) { if (s.points.length > 2) { s.points.splice(selPoint, 1); selPoint = -1; renderShape(); layoutChanged(); } } else if (confirm(`Delete "${s.name}"?`)) delShape();
     }
   });
-  VIEW.onPick = viewPick; VIEW.onDrag = viewDrag; VIEW.overlay = viewOverlay; viewButtons();
+  VIEW.onPick = viewPick; VIEW.onDrag = (...a) => (STU && mode === 'animate' ? stuDrag(...a) : viewDrag(...a)); VIEW.overlay = (c) => { viewOverlay(c); stuOverlay(c); }; viewButtons();
 }

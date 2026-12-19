@@ -47,6 +47,7 @@ async function refreshShows(pick) {
 }
 async function openShow(name) {
   const was = showName;
+  closeStudio();
   await flushSave().catch(() => {});
   show = await api('GET', '/api/shows/' + enc(name));
   show.tree = Object.assign({}, DEF_TREE, show.tree || {});
@@ -111,6 +112,7 @@ function bindProgramButtons() {
 
 // ------------------------------------------------------------------ editor pane
 function renderEditor() {
+  if (STU) { renderStudio(); return; }
   const p = show.programs[selProg];
   const pane = $('#editPane');
   pane.style.visibility = p ? 'visible' : 'hidden';
@@ -123,10 +125,18 @@ function renderEditor() {
 function clipCard(p, c, i) {
   const card = el('div', { class: 'clip' + (i === selClip ? ' sel' : '') });
   const effSel = el('select', { onclick: (e) => e.stopPropagation(), onchange: (e) => {
+    selClip = i; delete c.name;
+    if (e.target.value.startsWith('my:')) { p.clips[i] = clipFromSaved(e.target.value.slice(3), c) || c; renderEditor(); changed(); return; }
     c.effect = e.target.value; c.params = defaults(c.effect); selClip = i;
-    if (c.effect === 'tester') { c.params.last = LAY.ports || 1; delete c.over; c.duration = testerPass(c); c.fade = 0; } renderEditor(); changed(); } });
+    if (c.effect === 'tester') { c.params.last = LAY.ports || 1; delete c.over; c.duration = testerPass(c); c.fade = 0; } if (isStudio(c)) { changed(); openStudio(i); return; } renderEditor(); changed(); } });
   const isRec = c.effect === 'recording';
-  for (const e of CAT_LIST) if (isRec ? e.name === 'recording' : !e.hidden) effSel.append(el('option', { value: e.name }, e.label));
+  const group = (label, list) => { if (list.length) effSel.append(el('optgroup', { label }, ...list.map(([v, t]) => el('option', { value: v }, t)))); };
+  if (isRec) effSel.append(el('option', { value: 'recording' }, CAT.recording.label));
+  else {
+    group('Make your own', CAT_LIST.filter((e) => e.studio).map((e) => [e.name, e.label]));
+    group('My clips', MYCLIPS.map((s) => ['my:' + s.name, s.name]));
+    group('Ready-made effects', CAT_LIST.filter((e) => !e.studio && !e.hidden).map((e) => [e.name, e.label]));
+  }
   effSel.value = c.effect;
   if (isRec) effSel.disabled = true;
   const num = (key, label, min, max, step) => el('label', { onclick: (e) => e.stopPropagation() }, label,
@@ -142,12 +152,12 @@ function clipCard(p, c, i) {
     btn('✕', 'Delete clip', () => { if (p.clips.length > 1 || confirm('Delete the last clip?')) { p.clips.splice(i, 1); selClip = Math.min(selClip, p.clips.length - 1); } }));
   card.append(head);
   if (c.over && i > 0) card.classList.add('over');
-  if (i === selClip) { const b = clipBody(c); if (c.effect !== 'recording') b.prepend(...clipTargets(c, i)); card.append(b); }
+  if (i === selClip) { const b = clipBody(c); if (c.effect !== 'recording') b.prepend(...clipTargets(c, i)); if (isStudio(c)) b.prepend(el('button', { type: 'button', class: 'primary opens', onclick: () => openStudio(i) }, c.name ? `Open "${c.name}" in the designer` : 'Open the designer')); card.append(b); }
   return card;
 }
 // Which shapes a clip lights, how the effect is spread over them, and layering
-function clipTargets(c, i) {
-  const shapes = show.layout.shapes, out = [], upd = () => { renderEditor(); changed(); };
+function clipTargets(c, i, done) {
+  const shapes = show.layout.shapes, out = [], upd = done || (() => { renderEditor(); changed(); });
   if (shapes.length > 1) {
     const ids = shapes.map((s) => s.id), on = (c.targets || []).filter((x) => ids.includes(x));
     const chip = (text, sel, fn) => el('button', { type: 'button', class: 'chip' + (sel ? ' on' : ''), onclick: fn }, text);
@@ -155,7 +165,8 @@ function clipTargets(c, i) {
       chip('Everything', !on.length, () => { delete c.targets; upd(); }),
       ...shapes.map((s) => chip(s.name, on.includes(s.id), () => { const n = on.includes(s.id) ? on.filter((x) => x !== s.id) : [...on, s.id]; if (n.length) c.targets = n; else delete c.targets; upd(); })))));
   }
-  if (c.effect !== 'tester') {
+  if (c.effect !== 'tester') out.push(partPicker(c, upd));
+  if (c.effect !== 'tester' && !isStudio(c)) {
     const m = el('select', { onchange: (e) => { c.map = e.target.value; changed(); } });
     for (const [v, t] of [['each', 'On each shape separately'], ['across', 'Across the whole picture, seen from the front'], ['around', 'Around the whole design'], ['strings', 'Along each string, from where data enters']]) m.append(el('option', { value: v }, t));
     m.value = c.map || 'each';
@@ -169,6 +180,17 @@ function clipTargets(c, i) {
     }
   }
   return out;
+}
+// Limit a clip to some strings, and to some of the pixels on each string
+function partPicker(c, upd) {
+  const aim = show.layout.shapes.map((s, i) => [s, i]).filter(([s]) => !c.targets || c.targets.includes(s.id)).map(([, i]) => (LAY.plan ? LAY.plan.items[i] : null)).filter(Boolean);
+  const S = Math.max(1, ...aim.map((x) => x.strings)), N = Math.max(1, ...aim.map((x) => x.per_string)), q = c.part || {}, all = !c.part;
+  const set = (k, v, top) => { const n = { ...q }; if (v === top) delete n[k]; else n[k] = v; if (Object.keys(n).length) c.part = n; else delete c.part; upd(); };
+  const box = (label, k, d, top) => field(label, numIn(Math.min(q[k] ?? d, top), (v) => set(k, Math.round(v), d), { min: 1, max: top, step: 1 }));
+  return el('details', { class: 'part', ...(all ? {} : { open: '' }) }, el('summary', {}, all ? 'Use only some strings or pixels' : 'Only some strings or pixels'),
+    el('div', { class: 'grid2' }, ...(S > 1 ? [box('First string', 's0', 1, S), box('Last string', 's1', S, S)] : []), box('Start pixel', 'p0', 1, N), box('End pixel', 'p1', N, N)),
+    el('p', { class: 'muted small' }, `Counted on each chosen shape. Pixel 1 is the end where data enters${S > 1 ? ', except on zigzag strings that run back. Strings split from one wire always light together' : ''}.`),
+    ...(all ? [] : [el('button', { type: 'button', class: 'tiny', onclick: () => { delete c.part; upd(); } }, 'Use all of them')]));
 }
 function recFix(c, frames) {          // keep a recording's start/frames inside the file and its duration in step
   const q = c.params, total = q.total || 1;
@@ -194,6 +216,7 @@ function clipBody(c) {
   const def = CAT[c.effect];
   c.params = Object.assign(defaults(c.effect), c.params || {});
   if (c.effect === 'recording') return recordingBody(c);
+  if (isStudio(c)) return el('div', { class: 'clipbody' }, el('div', { class: 'desc' }, def.desc), el('button', { type: 'button', class: 'tiny', onclick: () => saveClip(c) }, 'Save to My clips'));
   const body = el('div', { class: 'clipbody' }, el('div', { class: 'desc' }, def.desc || ''));
   for (const prm of def.params) body.append(paramWidget(c, prm));
   if (c.effect === 'tester') {
@@ -201,7 +224,7 @@ function clipBody(c) {
     return body;
   }
   body.append(el('button', { type: 'button', class: 'tiny', title: 'Change the random pattern (twinkles, meteors, snow...)',
-    onclick: () => { c.seed = Math.floor(Math.random() * 1e6); changed(); } }, '🎲 New random pattern'));
+    onclick: () => { c.seed = Math.floor(Math.random() * 1e6); changed(); } }, '🎲 New random pattern'), ' ', el('button', { type: 'button', class: 'tiny', onclick: () => saveClip(c) }, 'Save to My clips'));
   return body;
 }
 const testerPass = (c) => {                // seconds to test every port in the range once
@@ -259,7 +282,7 @@ let CH = 200;                                     // frames per fetched chunk (f
 const PV = { chunks: new Map(), loading: new Set(), total: 0, ver: 0, pos: 0, playing: true, last: 0, rot: 0, timer: null, frame: null, err: '' };
 function invalidatePreview() {
   PV.ver++; PV.chunks.clear(); PV.loading.clear(); PV.err = '';
-  const p = show && show.programs[selProg];
+  const p = previewProgram();
   CH = Math.max(10, Math.min(200, Math.floor(1500000 / Math.max(LAY.pixels, 1))));
   PV.total = p ? Math.max(1, Math.round(progDur(p) * show.tree.fps)) : 0;
   if (PV.pos >= PV.total) PV.pos = 0;
@@ -268,7 +291,7 @@ function invalidatePreview() {
   PV.timer = setTimeout(ensureChunks, 150);
 }
 async function loadChunk(ci) {
-  const p = show.programs[selProg];
+  const p = previewProgram();
   if (!p || PV.chunks.has(ci) || PV.loading.has(ci) || ci * CH >= PV.total) return;
   const ver = PV.ver;
   PV.loading.add(ci);
@@ -307,8 +330,8 @@ function tick(now) {
         if (frameAt(Math.floor(nxt) % PV.total)) PV.pos = nxt % PV.total;      // wait at chunk edges instead of skipping
       }
       const f = Math.floor(PV.pos), fr = frameAt(f);
-      if (fr && fr !== PV.frame && (f !== PV.shown || PV.ver !== PV.shownVer)) { PV.frame = fr; PV.shown = f; PV.shownVer = PV.ver; if (!designColors()) VIEW.setFrame(fr); }
-      ensureChunksThrottled();
+      if (fr && fr !== PV.frame && (f !== PV.shown || PV.ver !== PV.shownVer)) { PV.frame = fr; PV.shown = f; PV.shownVer = PV.ver; if (!designColors() && !stuPaints()) VIEW.setFrame(fr); }
+      ensureChunksThrottled(); stuTick();
       $('#scrub').value = f;
       $('#clock').textContent = `${fmtTime(f / show.tree.fps)} / ${fmtTime(PV.total / show.tree.fps)}`;
       $('#pvStatus').textContent = PV.err ? 'Preview error: ' + PV.err.slice(0, 160) : (fr || designColors() || !LAY.pixels ? '' : 'rendering…');
@@ -473,7 +496,7 @@ async function importAs(asNew) {
 }
 
 // ------------------------------------------------------------------ wiring
-function renderAll() { renderPrograms(); renderEditor(); renderShapes(); renderShape(); updNote(); }
+function renderAll() { studioSync(); renderPrograms(); renderEditor(); renderShapes(); renderShape(); updNote(); }
 async function init() {
   const e = await api('GET', '/api/effects');
   CAT_LIST = e.effects; CAT = Object.fromEntries(e.effects.map((x) => [x.name, x])); DEF_TREE = e.tree;
@@ -482,6 +505,7 @@ async function init() {
   LEDS = e.leds; SHAPES = Object.fromEntries(e.shapes.map((d) => [d.type, d])); initDesign(); initLive();
   bindProgramButtons();
   $('#progName').oninput = (ev) => { const p = show.programs[selProg]; if (p) { p.name = ev.target.value; changed(false); } };
+  $('#myClips').onclick = () => { showClips(); $('#clipsDlg').showModal(); };
   $('#addClip').onclick = () => { const p = show.programs[selProg]; if (!p) return; p.clips.push(newClip()); selClip = p.clips.length - 1; renderEditor(); changed(); };
   $('#showSel').onchange = (ev) => openShow(ev.target.value);
   $('#newShow').onclick = () => { $('#newName').value = ''; $('#newDlg').showModal(); $('#newName').focus(); };
@@ -517,8 +541,8 @@ async function init() {
     if (!left.length) await api('PUT', '/api/shows/' + enc('My tree show'), { tree: clone(DEF_TREE), ...template('tree') });
     await refreshShows();
   };
-  $('#playBtn').onclick = () => { PV.playing = !PV.playing; $('#playBtn').textContent = PV.playing ? '⏸' : '▶'; liveUpdate(); };
-  $('#scrub').oninput = (ev) => { PV.pos = +ev.target.value; PV.frame = null; PV.shown = -1; ensureChunks(); liveUpdate(); };   // never hold a frame from the old spot
+  $('#playBtn').onclick = () => { setPlaying(!PV.playing); if (STU) { if (stuPaints()) goFrame(STU.frame); else renderStudio(); } };
+  $('#scrub').oninput = (ev) => { PV.pos = +ev.target.value; PV.frame = null; PV.shown = -1; ensureChunks(); liveUpdate(); if (STU && STU.clip.effect === 'motion') { clearTimeout(STU.late); STU.late = setTimeout(renderStudio, 150); } };   // never hold a frame from the old spot
   $('#settingsBtn').onclick = openSettings;
   $('#importBtn').onclick = () => { $('#importFile').value = ''; $('#importFile').click(); };
   $('#importFile').onchange = (ev) => importFile(ev.target.files[0]);
@@ -545,6 +569,7 @@ async function init() {
       if (!b.disabled && !b.classList.contains('hidden')) b.click();
     });
   }
+  await loadClips();
   await refreshShows(localStorage.lastShow);
   setMode(localStorage.lastMode || 'design');
   requestAnimationFrame(tick);

@@ -11,6 +11,7 @@ from effects import render_clip as _effect_clip, EFFECTS   # noqa: E402
 import devices                             # noqa: E402
 import layout                              # noqa: E402
 import ledimport                           # noqa: E402
+import studio                              # noqa: E402
 
 IMPORTS = os.path.join(os.environ.get('DATA', '/data'), 'imports')   # uploaded .led files (recordings)
 
@@ -86,10 +87,16 @@ def render_scene(scene, u, tree, comp):
         if clip['effect'] == 'recording':
             part, sel = render_recording(clip, u, tree, comp), None
         else:
-            targets = clip.get('targets') or None
-            space, sel = comp.space('each' if clip['effect'] == 'tester' else clip.get('map') or 'each', targets)
-            part = _effect_clip(clip, u, space) if len(sel) else None
-            if not targets:
+            targets, only = clip.get('targets') or None, layout.part_of(clip)
+            own = clip['effect'] in studio.RENDER
+            space, sel = comp.space('each' if own or clip['effect'] == 'tester' else clip.get('map') or 'each', targets, only)
+            if own and len(sel):
+                part, cover = studio.render(clip, u, space)
+                if out is not None and clip.get('blend') != 'add':      # show what is underneath where nothing is drawn
+                    part = part + out[:, sel] * (1 - cover[..., None])
+            else:
+                part = _effect_clip(clip, u, space) if len(sel) else None
+            if not targets and not only:
                 sel = None
         if out is None:
             if sel is None:
