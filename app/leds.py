@@ -20,6 +20,9 @@ LEDS = [
     _led('bullet-5v-75', 'Bullet pixels, 5 V, 75 mm (3 in) apart', N, 'RGB', 5, 0.3, 75, 50, 'WS2811', count=50),
     _led('seed-5v-rgb', 'Seed / fairy pixels, 5 V RGB, 100 mm (4 in) apart', N, 'RGB', 5, 0.2, 100, 100, 'WS2812B type', count=100),
     _led('seed-5v-rgbw', 'Seed pixels, 5 V RGBW, 50 mm (2 in) apart', N, 'RGBW', 5, 0.3, 50, 80, 'SK6812 RGBW', count=100),
+    # sellers list 0.14 W, similar 12 V RGBW strips take 0.2 to 0.4 W with every colour on, so plan for 0.3
+    _led('seed-12v-rgbw-50', 'Seed / pebble pixels, 12 V RGBW, 50 mm (2 in) apart', N, 'RGBW', 12, 0.3, 50, 160, 'SK6812 RGBW', count=1000),
+    _led('seed-12v-rgbw-100', 'Seed / pebble pixels, 12 V RGBW, 100 mm (4 in) apart', N, 'RGBW', 12, 0.3, 100, 100, 'SK6812 RGBW', count=1000),
     _led('c9-12v', 'C9 bulb pixels, 12 V, 300 mm (12 in) apart', N, 'RGB', 12, 0.72, 300, 100, 'WS2811', count=50),
     _led('ws2812b-30', 'WS2812B strip, 5 V, 30 LEDs/m', S, 'GRB', 5, 0.3, 1000 / 30, 100, 'WS2812B', reel=5),
     _led('ws2812b-60', 'WS2812B strip, 5 V, 60 LEDs/m', S, 'GRB', 5, 0.3, 1000 / 60, 100, 'WS2812B', reel=5),

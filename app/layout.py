@@ -188,7 +188,7 @@ def from_tree(tree):
     ports, mirror, order = int(tree.get('ports', 12)), int(tree.get('mirror', 2)), tree.get('order', 'RGBW')
     return dict(unit='ft', leds=[], shapes=[dict(
         id='tree', name='Tree', type='tree', params=dict(strings=ports * mirror, height=3.0, bottom=2.5, top=0.2, angle=360, feed='bottom'),
-        pos=[0, 1.5, 0], rot=[0, 0, 0], led='seed-5v-rgbw' if len(order) == 4 else 'bullet-12v-100', order=order,
+        pos=[0, 1.5, 0], rot=[0, 0, 0], led='seed-12v-rgbw-50' if len(order) == 4 else 'bullet-12v-100', order=order,
         fit='count', count=int(tree.get('pixels', 155)), perPort=mirror, share='same data', zigzag=False, chain=False, port=0, reverse=False)])
 
 
