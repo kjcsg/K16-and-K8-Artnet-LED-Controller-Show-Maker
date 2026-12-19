@@ -73,7 +73,7 @@ def make(comp, tree, opts=None):
     D = comp.dev['ports']
     wiring = [dict(controller=s['port'] // D + 1, port=s['port'] % D + 1, shape=comp.shapes[s['shape']]['name'], shape_id=comp.shapes[s['shape']]['id'], strings=s['strings'], flipped=s['flipped'], first=s['first'] + 1,
                    last=s['first'] + s['count'], pixels=s['count'], copies=s['copies'], order=s['order'], after=s['byte'] > 0) for s in comp.segments]
-    taps = [dict(shape=comp.shapes[t['shape']]['name'], string=t['string'], pixel=t['pixel'], px=t['px'], volts=comp.shapes[t['shape']]['led']['volts'],
+    taps = [dict(shape_index=t['shape'], shape=comp.shapes[t['shape']]['name'], string=t['string'], pixel=t['pixel'], px=t['px'], volts=comp.shapes[t['shape']]['led']['volts'],
                  amps=t['px'] * comp.shapes[t['shape']]['led']['watts'] * level / comp.shapes[t['shape']]['led']['volts'], at=[round(float(v), 4) for v in t['at']]) for t in comp.taps]
     return dict(taps=taps, items=items, supplies=supplies, shop=out_shop, watts=total, mains=dict(v120=total / 0.85 / 120, v230=total / 0.85 / 230),
                 leds=len(comp.led_px), pixels=comp.M, ports=comp.ports, wiring=wiring, level=level * 100, reserve=reserve * 100, feed=feed,

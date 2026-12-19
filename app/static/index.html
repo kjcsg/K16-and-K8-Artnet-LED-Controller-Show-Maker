@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>LED Show Maker</title>
-<link rel="stylesheet" href="style.css?v=4">
+<link rel="stylesheet" href="style.css?v=5">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><circle cx='8' cy='8' r='6' fill='%232fbf71'/></svg>">
 </head>
 <body>
@@ -80,6 +80,14 @@
         <b>Perspective</b> shows depth like your eye does: closer lights look bigger. <b>Flat</b> draws everything at one scale, like a blueprint, which helps when lining things up. The button shows which one is on.<br>
         <b>Shapes</b> click one to select it, then drag it or its coloured handles.</div>
     </div>
+      <details id="wireKey" class="wirekey hidden" open><summary>What the marks mean</summary>
+        <div><i class="k-port">1</i> Port number. Run a data wire from that port to here. The same number twice means one port feeds both strings.</div>
+        <div><i class="k-line"></i> A string, with one colour for each port. The arrow shows which way data runs.</div>
+        <div><i class="k-join"></i> A join: connect data and ground only. The next string has its own power.</div>
+        <div><i class="k-join k-pow"></i> A join that also passes power on: connect all the wires.</div>
+        <div><i class="k-split"></i> Strings split from one port. They show the same picture.</div>
+        <div><i class="k-tap">⚡</i> Power tap: a wire straight from the power supply to this spot.</div>
+        <div class="muted">Point at a string for its details.</div></details>
     <div id="studioBar"></div>
     <div class="muted small" id="pvNote"></div>
   </section>
@@ -183,10 +191,10 @@
   </form>
 </dialog>
 
-<script src="app.js?v=4"></script>
-<script src="view3d.js?v=4"></script>
-<script src="design.js?v=4"></script>
-<script src="studio.js?v=4"></script>
-<script src="live.js?v=4"></script>
+<script src="app.js?v=5"></script>
+<script src="view3d.js?v=5"></script>
+<script src="design.js?v=5"></script>
+<script src="studio.js?v=5"></script>
+<script src="live.js?v=5"></script>
 </body>
 </html>

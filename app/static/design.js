@@ -28,7 +28,7 @@ function compileLayout(now) {
       $('#layErr').textContent = '';
       if (resized) invalidatePreview();
       PV.shown = -1; PV.frame = null;
-      if (designColors()) paintShapes();
+      wiresChanged();
       if (now) VIEW.fit();
     } catch (e) { if (ver === layVer) { let m = e.message; try { m = JSON.parse(m).detail; } catch (_) { /* plain text */ } $('#layErr').textContent = m; } }
     if (STU) studioSync(); shapeReadout(); updNote(); if (mode === 'plan') renderPlan();
@@ -37,7 +37,10 @@ function compileLayout(now) {
   layTimer = setTimeout(run, 60);
   return null;
 }
-function paintShapes() { VIEW.setShapeColors((i) => { const c = HUES[i % HUES.length]; return i === selShape ? c : c.map((v) => v * 0.4); }); }
+// the wiring is drawn over the lights, so the lights go dim while it shows
+const wireView = () => designColors() && !!LAY.plan && ($('#showPorts').checked || $('#showTaps').checked || !!join);
+function paintShapes() { const dim = wireView() ? 0.12 : 1; VIEW.setShapeColors((i) => { const c = HUES[i % HUES.length]; return c.map((v) => v * dim * (i === selShape ? 1 : 0.4)); }); }
+function wiresChanged() { over = null; if (designColors()) paintShapes(); $('#wireKey').classList.toggle('hidden', !(mode === 'design' && ($('#showPorts').checked || $('#showTaps').checked || join))); VIEW.dirty = true; }
 
 // ------------------------------------------------------------------ shape list
 const newId = () => 's' + Math.random().toString(36).slice(2, 9);
@@ -160,10 +163,14 @@ function renderShape() {
     ...(def.multi ? [field('Strings per port', numIn(s.perPort, (v) => { s.perPort = Math.round(v); redo(); }, { min: 0, max: 512, step: 1 }), '0 = as many as fit')] : []))];
   if (def.multi) {
     const how = s.perPort === 1 ? 'own' : s.share === 'same data' ? 'split' : s.zigzag ? 'flip' : 'back';
-    w.push(field('How strings are joined', selIn(how, [['own', 'Not joined: every string has its own port'], ['flip', 'Up one string, down the next (every second one flipped)'], ['back', 'End to start (data wire runs back each time)'], ['split', 'Split from one wire (same picture on each)']], (v) => {
-      s.share = v === 'split' ? 'same data' : 'one after another'; s.zigzag = v === 'flip'; if (v === 'own') s.perPort = 1; else if (s.perPort === 1 || (v === 'split' && s.perPort < 2)) s.perPort = v === 'split' ? 2 : 0; $('#showPorts').checked = true; redo(); })));
+    const pick = (v) => {
+      s.share = v === 'split' ? 'same data' : 'one after another'; s.zigzag = v === 'flip'; if (v === 'own') s.perPort = 1; else if (s.perPort === 1 || (v === 'split' && s.perPort < 2)) s.perPort = v === 'split' ? 2 : 0; $('#showPorts').checked = true; redo(); };
+    w.push(el('div', { class: 'joinhead' }, 'How strings are joined'), el('div', { class: 'joincards', role: 'group', 'aria-label': 'How strings are joined' }, ...JOIN_KINDS.map(([v, title, text]) => {
+      const b = el('button', { type: 'button', class: 'joincard' + (v === how ? ' on' : ''), 'data-how': v, 'aria-pressed': String(v === how), onclick: () => pick(v) }); b.innerHTML = joinPic(v);
+      b.append(el('b', {}, title), el('span', {}, text)); return b; })));
   }
   w.push(field('Pixels between power taps', numIn(s.tap || 0, (v) => { s.tap = Math.round(v); $('#showTaps').checked = true; redo(); }, { min: 0, max: 5000, step: 1 }), `0 = usual for these LEDs (${led.inject})`));
+  w.push(field('Power taps go', selIn(s.tapAt || '', [['', 'At the same end as the port (easiest to reach)'], ['data', 'Where data enters each string']], (v) => { if (v) s.tapAt = v; else delete s.tapAt; $('#showTaps').checked = true; upd(); })));
   w.push(el('button', { type: 'button', class: 'tiny', onclick: () => setJoin(true) }, 'Join strings by hand in the 3D view'));
   if (selShape > 0 && !s.port) w.push(check('Continue from the shape above on the same port', s.chain, (v) => { s.chain = v; upd(); }));
   w.push(check('Data enters at the other end', s.reverse, (v) => { s.reverse = v; upd(); }));
@@ -214,18 +221,9 @@ function viewOverlay(c) {
     if (hover && hover.world && draft.length) { const d = V3.len(V3.sub(hover.world, draft[draft.length - 1])); c.fillStyle = '#ffd166'; c.fillText(`${fmtLen(d)} (total ${fmtLen(len + d)})`, hover.x, hover.y - 12); }
     return;
   }
-  if (LAY.plan && ($('#showPorts').checked || join)) {      // where each port's data goes in, and the wires between strings
-    drawWires(c);
-    const seen = new Set();
-    for (let i = 0; i < VIEW.n && seen.size < 200; i++) {
-      const pt = LAY.port[i]; if (seen.has(pt)) continue; seen.add(pt);
-      const q = VIEW.project([VIEW.pos[i * 3], VIEW.pos[i * 3 + 1], VIEW.pos[i * 3 + 2]]); if (!q) continue;
-      c.fillStyle = 'rgba(20,26,34,.9)'; c.beginPath(); c.arc(q[0], q[1] + 14, 9, 0, 7); c.fill(); c.fillStyle = '#ffd166'; c.fillText(String(pt), q[0], q[1] + 18);
-    }
-  }
-  if (LAY.plan && $('#showTaps').checked) drawTaps(c);
+  if (LAY.plan && ($('#showPorts').checked || $('#showTaps').checked || join)) drawWires(c, $('#showPorts').checked || !!join, $('#showTaps').checked);
   if (join) { drawEnds(c); return; }
-  const s = curShape(); if (!s) return;
+  const s = curShape(); if (!s) { drawTip(c); return; }
   for (const h of handles()) {
     if (h.kind === 'axis') {
       c.strokeStyle = c.fillStyle = AXC[h.i]; c.lineWidth = 2.5; c.beginPath(); c.moveTo(h.ox, h.oy); c.lineTo(h.x, h.y); c.stroke();
@@ -233,12 +231,14 @@ function viewOverlay(c) {
     } else if (h.kind === 'point') { c.fillStyle = h.i === selPoint ? '#ffd166' : '#fff'; c.strokeStyle = '#000'; c.lineWidth = 1; c.beginPath(); c.arc(h.x, h.y, 6, 0, 7); c.fill(); c.stroke(); }
     else { c.fillStyle = 'rgba(255,255,255,.75)'; c.fillText('+', h.x, h.y + 4); }
   }
+  drawTip(c);
 }
 function viewDrag(phase, x, y, e) {
   if (mode !== 'design' || !show) return false;
   if (join) { if (phase === 'hover') { const h = endAt(x, y), was = join.over; join.over = h; $('#ov').style.cursor = h ? 'pointer' : 'default'; if (was !== h) VIEW.dirty = true; join.mouse = [x, y]; if (join.from) VIEW.dirty = true; } return false; }
   if (phase === 'hover') {
     if (draft) { hover = { x, y, world: draftPoint(x, y) }; VIEW.dirty = true; }
+    const was = over; over = !draft && wireView() ? stringAt(x, y) : null; if (over || was) VIEW.dirty = true;
     $('#ov').style.cursor = draft ? 'crosshair' : grab(x, y) ? 'grab' : 'default';
     return false;
   }
@@ -285,24 +285,102 @@ function arrow(c, p, q, color, size = 6) {
   const g = Math.atan2(q[1] - p[1], q[0] - p[0]); c.fillStyle = color; c.beginPath(); c.moveTo(q[0] + size * Math.cos(g), q[1] + size * Math.sin(g));
   for (const d of [2.5, -2.5]) c.lineTo(q[0] + size * Math.cos(g + d), q[1] + size * Math.sin(g + d)); c.closePath(); c.fill();
 }
-function drawWires(c) {
-  const W = LAY.wires; if (!W) return;
-  for (const l of W.links.slice(0, 1500)) {
-    const p = VIEW.project(l.a), q = VIEW.project(l.b); if (!p || !q) continue;
-    c.strokeStyle = l.kind === 'split' ? 'rgba(200,160,255,.7)' : l.kind === 'hand' ? '#ffd166' : '#ff9f43'; c.lineWidth = 2; c.setLineDash(l.kind === 'split' ? [3, 4] : []);
-    c.beginPath(); c.moveTo(p[0], p[1]); c.lineTo(q[0], q[1]); c.stroke(); c.setLineDash([]);
-    if (Math.hypot(q[0] - p[0], q[1] - p[1]) > 18) arrow(c, p, [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2], c.strokeStyle, 5);
+let over = null;                                            // { w: string under the pointer, x, y }
+const portCol = (p, a = 1) => `rgba(${HUES[(p - 1) % HUES.length].map((v) => Math.round(v * 255)).join()},${a})`;
+function stringAt(x, y) {
+  let best = null, bd = 9;
+  for (const w of LAY.wires.strings.slice(0, 1500)) {
+    const pts = w.path.map(VIEW.project);
+    for (let i = 0; i < Math.max(1, pts.length - 1); i++) {
+      const p = pts[i], q = pts[i + 1] || p; if (!p || !q) continue; const dx = q[0] - p[0], dy = q[1] - p[1], L = dx * dx + dy * dy;
+      const t = L ? Math.max(0, Math.min(1, ((x - p[0]) * dx + (y - p[1]) * dy) / L)) : 0, d = Math.hypot(p[0] + t * dx - x, p[1] + t * dy - y);
+      if (d < bd - (best && p[2] > best.z ? 3 : 0)) { bd = d; best = { w, x, y, z: p[2] }; }
+    }
   }
-  for (const w of W.strings.slice(0, 1500)) { const p = VIEW.project(w.mid[0]), q = VIEW.project(w.mid[1]); if (p && q && Math.hypot(q[0] - p[0], q[1] - p[1]) > 0.2) arrow(c, p, q, w.rev ? '#7ee0ff' : '#ffffff'); }
+  return best;
 }
-function drawTaps(c) {
-  const T = LAY.plan.taps, few = T.length <= 40;
-  for (const t of T.slice(0, 1500)) {
-    const q = VIEW.project(t.at); if (!q) continue; const [x, y] = [q[0], q[1] - 12];
-    c.fillStyle = '#e2342d'; c.strokeStyle = '#fff'; c.lineWidth = 1; c.beginPath(); c.arc(x, y, 7, 0, 7); c.fill(); c.stroke();
-    c.fillStyle = '#fff'; c.beginPath(); for (const [a, b] of [[1.5, -5], [-3, 1], [-0.3, 1], [-1.5, 5], [3, -1], [0.3, -1]]) c.lineTo(x + a, y + b); c.closePath(); c.fill();
-    if (few) { c.fillStyle = '#ffb3ae'; c.fillText(`${num2(t.amps)} A`, x, y - 11); }
+// which way is "off the end" of a string on screen, so marks sit beyond it and not on top of it
+function outward(w, side) {
+  const P = w.path, q = VIEW.project(side === 'a' ? P[0] : P[P.length - 1]), r = VIEW.project(side === 'a' ? P[Math.min(3, P.length - 1)] : P[Math.max(0, P.length - 4)]); if (!q || !r) return null;
+  const d = Math.hypot(q[0] - r[0], q[1] - r[1]); return { x: q[0], y: q[1], u: d > 3 ? [(q[0] - r[0]) / d, (q[1] - r[1]) / d] : [0, 1] };
+}
+function drawWires(c, data, power) {
+  const W = LAY.wires; if (!W) return;
+  const list = W.strings.slice(0, 1500).map((w) => ({ w, pts: w.path.map(VIEW.project) })).filter((o) => o.pts.every(Boolean)).map((o) => Object.assign(o, { z: o.pts.reduce((t, p) => t + p[2], 0) / o.pts.length }));
+  const zs = list.map((o) => o.z), z0 = Math.min(...zs), z1 = Math.max(...zs), port = over && over.w.port;
+  const see = (p, z) => (port ? (p === port ? 1 : 0.13) : z === undefined || z1 - z0 < 0.2 ? 0.95 : 0.95 - 0.6 * (z - z0) / (z1 - z0));      // far strings are fainter
+  list.sort((a, b) => b.z - a.z); c.lineCap = 'round'; c.lineJoin = 'round';
+  for (const { w, pts, z } of list) {
+    c.strokeStyle = portCol(w.port, see(w.port, z)); c.lineWidth = w.port === port ? 4 : 2.5; c.beginPath(); pts.forEach((p, i) => (i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1]))); c.stroke();
+    if (data) { const p = VIEW.project(w.mid[0]), q = VIEW.project(w.mid[1]); if (p && q && Math.hypot(q[0] - p[0], q[1] - p[1]) > 0.05) arrow(c, p, q, `rgba(255,255,255,${see(w.port, z)})`, 9); }
   }
+  if (data) for (const l of W.links.slice(0, 1500)) {
+    const p = VIEW.project(l.a), q = VIEW.project(l.b); if (!p || !q) continue; const al = see(l.port), dx = q[0] - p[0], dy = q[1] - p[1], d = Math.hypot(dx, dy) || 1;
+    if (l.kind === 'split') { c.strokeStyle = `rgba(200,160,255,${port ? al : 0.45})`; c.lineWidth = 1.5; c.setLineDash([3, 5]); } else { c.strokeStyle = `rgba(255,209,102,${al})`; c.lineWidth = W.links.length > 24 ? 2 : 3.5; }
+    c.beginPath(); c.moveTo(p[0], p[1]); c.lineTo(q[0], q[1]); c.stroke(); c.setLineDash([]);
+    if (l.power) { const g = W.links.length > 24 ? 2 : 4, ox = -dy / d * g, oy = dx / d * g; c.strokeStyle = `rgba(255,80,70,${al})`; c.lineWidth = W.links.length > 24 ? 1.5 : 2.5; c.beginPath(); c.moveTo(p[0] + ox, p[1] + oy); c.lineTo(q[0] + ox, q[1] + oy); c.stroke(); }
+    if (d > 22 && l.kind !== 'split') arrow(c, p, [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2], `rgba(255,209,102,${al})`, 7);
+  }
+  c.font = 'bold 12px system-ui, sans-serif';
+  const taken = new Set();
+  if (data) {
+    for (const { w, z } of list) if (w.label) {
+      const o = outward(w, 'a'); if (!o) continue; const x = o.x + o.u[0] * 15, y = o.y + o.u[1] * 15; taken.add(w.shape + ':' + w.str); c.globalAlpha = Math.max(see(w.port, z), port ? 0 : 0.7);
+      c.fillStyle = '#0d1117'; c.strokeStyle = portCol(w.port); c.lineWidth = 2; c.beginPath(); c.arc(x, y, 10, 0, 7); c.fill(); c.stroke(); c.fillStyle = '#fff'; c.fillText(String(w.port), x, y + 4); c.globalAlpha = 1;
+    }
+    const seen = new Set(list.map((o) => o.w.port));            // ports that start part way along a string
+    for (let i = 0; i < VIEW.n && seen.size < 400; i++) { const pt = LAY.port[i]; if (seen.has(pt)) continue; seen.add(pt); const q = VIEW.project([VIEW.pos[i * 3], VIEW.pos[i * 3 + 1], VIEW.pos[i * 3 + 2]]); if (!q) continue;
+      c.fillStyle = '#0d1117'; c.strokeStyle = portCol(pt); c.lineWidth = 2; c.beginPath(); c.arc(q[0], q[1] + 15, 10, 0, 7); c.fill(); c.stroke(); c.fillStyle = '#fff'; c.fillText(String(pt), q[0], q[1] + 19); }
+  }
+  if (power) drawTaps(c, list, taken, see);
+  c.font = '12px system-ui, sans-serif';
+}
+function drawTaps(c, list, taken, see) {
+  const T = LAY.plan.taps, by = new Map(list.map((o) => [o.w.shape + ':' + o.w.str, o])), few = T.length <= 60, near = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]) < 0.002;
+  for (const t of T.slice(0, 1500)) {
+    const key = t.shape_index + ':' + (t.string - 1), o = by.get(key), q = VIEW.project(t.at); if (!q || !o) continue;
+    const side = near(t.at, o.w.a) ? 'a' : near(t.at, o.w.b) ? 'b' : '', e = side && outward(o.w, side), far = side === 'a' && taken.has(key) ? 37 : 14;
+    const x = e ? e.x + e.u[0] * far : q[0] + 14, y = e ? e.y + e.u[1] * far : q[1], al = see(o.w.port, o.z); c.globalAlpha = over ? al : Math.max(al, 0.7);
+    c.fillStyle = '#e2342d'; c.strokeStyle = '#fff'; c.lineWidth = 1.5; c.beginPath(); c.arc(x, y, 9, 0, 7); c.fill(); c.stroke();
+    c.fillStyle = '#fff'; c.beginPath(); for (const [a, b] of [[1.5, -6], [-3.8, 1], [-0.4, 1], [-1.5, 6], [3.8, -1], [0.4, -1]]) c.lineTo(x + a, y + b); c.closePath(); c.fill();
+    if (few) { const ty = e && e.u[1] < -0.3 ? y - 14 : y + 22; c.lineWidth = 3; c.strokeStyle = '#05070a'; c.strokeText(`${num2(t.amps)} A`, x, ty); c.fillStyle = '#ffc9c5'; c.fillText(`${num2(t.amps)} A`, x, ty); }
+    c.globalAlpha = 1;
+  }
+}
+function tipLines(w) {
+  const S = LAY.wires.strings, name = (x) => `${show.layout.shapes[x.shape].name} string ${x.str + 1}`, i = S.indexOf(w), chain = (x) => x.port === w.port, out = [`${name(w)}: port ${w.port}`];
+  const up = w.b[1] - w.a[1], len = Math.hypot(...w.a.map((v, k) => w.b[k] - v)); if (len && Math.abs(up) > 0.5 * len) out.push(up > 0 ? 'Data runs up: in at the bottom, out at the top' : 'Data runs down: in at the top, out at the bottom');
+  if (w.fed) out.push(`Data comes from the end of string ${S[i - 1].str + 1}`); if (S[i + 1] && S[i + 1].fed && !w.same) out.push(`Data goes on to string ${S[i + 1].str + 1}`);
+  if (w.same) { const same = S.filter((x) => x.same && chain(x) && x.shape === w.shape && x !== w).map((x) => x.str + 1); if (same.length) out.push(`Same port and picture as string ${same.join(', ')}`); }
+  const T = LAY.plan.taps.filter((t) => t.shape_index === w.shape && t.string === w.str + 1);
+  if (T.length) out.push(`Power: ${T.map((t) => `${num2(t.amps)} A straight from the supply, at pixel ${t.pixel}`).join(', ')}`); else out.push('Power: passed on through the string before it');
+  return out;
+}
+function drawTip(c) {
+  if (!over || join) return;
+  const L = tipLines(over.w); c.font = '13px system-ui, sans-serif'; const wd = Math.max(...L.map((t) => c.measureText(t).width)) + 20, hg = L.length * 18 + 12, B = $('#ov').getBoundingClientRect();
+  const x = Math.max(4, Math.min(over.x + 16, B.width - wd - 4)), y = Math.max(4, Math.min(over.y + 16, B.height - hg - 4));
+  c.fillStyle = 'rgba(16,22,30,.96)'; c.strokeStyle = portCol(over.w.port); c.lineWidth = 1.5; c.beginPath(); c.rect(x, y, wd, hg); c.fill(); c.stroke(); c.textAlign = 'left';
+  L.forEach((t, i) => { c.fillStyle = i ? '#d5dbe3' : '#fff'; c.fillText(t, x + 10, y + 20 + i * 18); }); c.textAlign = 'center';
+}
+
+// one small picture for each way of joining strings
+const JOIN_KINDS = [['own', 'One string per port', 'Every string has its own data wire and its own picture. Uses the most ports.'],
+  ['flip', 'Up one, down the next', 'A short link joins neighbours at the far end, and every second string is flipped. Each has its own picture.'],
+  ['back', 'End to start', 'All strings face the same way, so a data wire runs back to the start of the next. Each has its own picture.'],
+  ['split', 'Split from one port', 'One port feeds two or more strings at once. They all show the same picture.']];
+function joinPic(kind) {
+  const X = [24, 58, 92, 126], col = { own: [0, 1, 2, 3], flip: [0, 0, 1, 1], back: [0, 0, 1, 1], split: [0, 1, 0, 1] }[kind], rgb = (i) => `rgb(${HUES[i].map((v) => Math.round(v * 255)).join()})`; let o = '';
+  const tri = (x, y, up, f = '#fff') => `<path d="M${x - 5} ${y + (up ? 4 : -4)}h10l-5 ${up ? -9 : 9}z" fill="${f}"/>`;
+  X.forEach((x, i) => {
+    const down = kind === 'flip' && i % 2, c = rgb(col[i]); o += `<path d="M${x} 16V70" stroke="${c}" stroke-width="3" stroke-dasharray="0.1 6" stroke-linecap="round"/>` + tri(x, 43, !down);
+    if (kind === 'own' || kind === 'split' || i % 2 === 0) o += `<circle cx="${x}" cy="83" r="8" fill="#0d1117" stroke="${c}" stroke-width="2"/><text x="${x}" y="87" text-anchor="middle" font-size="11" font-weight="bold" fill="#fff">${col[i] + 1}</text>`;
+  });
+  const J = 'stroke="#ffd166" stroke-width="3" fill="none"';
+  if (kind === 'flip') for (const i of [0, 2]) o += `<path d="M${X[i]} 14V7H${X[i + 1]}V14" ${J}/>`;
+  if (kind === 'back') for (const i of [0, 2]) o += `<path d="M${X[i]} 14V7H${X[i] + 17}V76H${X[i + 1]}V71" ${J}/>` + tri(X[i] + 17, 43, false, '#ffd166');
+  if (kind === 'split') for (const i of [0, 1]) o += `<path d="M${X[i] + 5} ${90}q29 ${i ? 14 : 8} 58 0" stroke="#c8a0ff" stroke-width="1.5" stroke-dasharray="3 3" fill="none"/>`;
+  return `<svg viewBox="0 0 150 100" aria-hidden="true">${o}</svg>`;
 }
 function ends() {                                           // both ends of every string, in css pixels
   const out = []; if (!LAY.wires) return out;
@@ -318,7 +396,7 @@ function drawEnds(c) {
   }
 }
 function joinMsg(note) { $('#joinMsg').textContent = note || (join.from ? 'Now click the end of the string it connects to. Data goes in at the end you click, so pick its far end to flip it.' : 'Yellow is where data leaves a string and green is where it enters. Click a yellow end, then an end of another string. Click a green end to cut or flip that string.'); VIEW.dirty = true; }
-function setJoin(on) { if (on && draft) endDraft(false); join = on ? { from: null } : null; $('#joinBar').classList.toggle('hidden', !on); $('#joinBtn').classList.toggle('on', on); if (on) { $('#showPorts').checked = true; $('#ov').focus(); joinMsg(); } VIEW.dirty = true; }
+function setJoin(on) { if (on && draft) endDraft(false); join = on ? { from: null } : null; $('#joinBar').classList.toggle('hidden', !on); $('#joinBtn').classList.toggle('on', on); if (on) { $('#showPorts').checked = true; $('#ov').focus(); joinMsg(); } wiresChanged(); }
 function addJoin(to, from, rev) { const L = show.layout; L.joins = (L.joins || []).filter((j) => j.to !== to); L.joins.push({ to, from, rev }); layoutChanged(); }
 function clickEnd(h) {
   const w = h.w, key = endKey(w);
@@ -422,7 +500,7 @@ function renderPlan() {
     p.items.map((i) => [i.name, i.feeds, num2(i.feed_amps), i.wire_ok ? `${i.awg} AWG` : 'Move the supply closer or add feeds', `${num2(i.drop)}%`, `${i.fuse} A`])),
     el('p', { class: 'muted small' }, `Mains draw at the brightest: about ${num2(p.mains.v120)} A at 120 V, or ${num2(p.mains.v230)} A at 230 V.`));
   box.append(el('details', { class: 'taps' }, el('summary', {}, `Where to connect power: ${p.taps.length} taps`), tbl(['Shape', 'String', 'At pixel', 'Feeds', 'Volts', 'Amps'], p.taps.map((t) => [t.shape, t.string, t.pixel, `${t.px} pixels`, t.volts, num2(t.amps)])),
-    el('p', { class: 'muted small' }, 'Tick Power taps in the Design tab to see them in the 3D view. Pixel 1 is the same end of every string. If neighbouring taps use different supplies, cut the positive wire between them.')));
+    el('p', { class: 'muted small' }, 'Tick Power taps in the Design tab to see them in the 3D view. Pixel 1 is the same end of every string. Each tap is a wire straight from the supply. Where a string has its own tap, join only data and ground to the string before it, and leave the positive (+) wire unconnected at that join.')));
   box.append(el('h3', {}, 'Data wiring'), tbl(['Controller', 'Port', 'Shape', 'Strings', 'LEDs along the run', 'Pixels', 'Colour order', 'Note'],
     p.wiring.map((w) => [w.controller, w.port, w.shape, runText(w), `${w.first} to ${w.last}`, w.pixels, w.order,
       [w.after ? 'follows the run above on this port' : '', w.copies > 1 ? `split to ${w.copies} strings` : ''].filter(Boolean).join(', ')])),
@@ -446,7 +524,7 @@ function setMode(m) {
   if (join) setJoin(false);
   if (m !== 'animate') closeStudio();
   mode = ['design', 'animate', 'plan'].includes(m) ? m : 'design'; localStorage.lastMode = mode;
-  document.body.dataset.mode = mode;
+  document.body.dataset.mode = mode; wiresChanged();
   document.querySelectorAll('[data-mode-btn]').forEach((b) => b.classList.toggle('on', b.dataset.modeBtn === mode));
   PV.shown = -1; PV.frame = null; VIEW.dirty = true;
   if (mode === 'plan') renderPlan(); else { if (designColors()) paintShapes(); if (mode === 'design') { renderShapes(); renderShape(); } else renderEditor(); }
@@ -461,7 +539,8 @@ function initDesign() {
   document.querySelectorAll('[data-look]').forEach((b) => { b.onclick = () => VIEW.look(b.dataset.look); });
   $('#fitBtn').onclick = () => VIEW.fit(); $('#flatBtn').onclick = () => { VIEW.flat = !VIEW.flat; viewButtons(); }; $('#spinBtn').onclick = () => { VIEW.spin = !VIEW.spin; viewButtons(); };
   $('#helpBtn').onclick = () => $('#viewHelp').classList.toggle('hidden');
-  $('#showAnim').onchange = () => { PV.shown = -1; PV.frame = null; if (designColors()) paintShapes(); }; $('#showPorts').onchange = $('#showTaps').onchange = () => { VIEW.dirty = true; };
+  $('#showAnim').onchange = () => { PV.shown = -1; PV.frame = null; wiresChanged(); }; $('#showPorts').onchange = $('#showTaps').onchange = wiresChanged;
+  $('#ov').addEventListener('pointerleave', () => { if (over) { over = null; VIEW.dirty = true; } });
   $('#joinBtn').onclick = () => setJoin(!join); $('#joinDone').onclick = () => setJoin(false); $('#joinReset').onclick = () => { delete show.layout.joins; join.from = null; layoutChanged(); joinMsg('All joins made by hand are gone.'); };
   $('#draftDone').onclick = () => endDraft(true); $('#draftCancel').onclick = () => endDraft(false); $('#draftUndo').onclick = () => { draft.pop(); VIEW.dirty = true; };
   $('#planCsv').onclick = planCsv; $('#planPrint').onclick = () => window.print();

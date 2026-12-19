@@ -313,6 +313,15 @@ def check_joins():
     assert any('split from one wire' in w for w in c.warnings)
     long = layout.of_show(dict(layout=dict(shapes=[dict(b, count=250, tap=100)])), tree)
     assert [t['pixel'] for t in long.taps] == [1, 84, 167] and max(t['px'] for t in long.taps) == 84
+    c, _ = make(perPort=2, zigzag=True, tap=0, led='seed-12v-rgbw-100', count=90)                        # up and down, one tap for each string
+    assert all(t['pixel'] == 1 for t in c.taps) and len(c.taps) == 7, c.taps                         # all at the bottom, by the ports
+    assert [x['power'] for x in c.wires['links']] == [False] * 3 and [w['label'] for w in c.wires['strings']] == [True, False] * 3 + [True]
+    c, _ = make(perPort=2, zigzag=True, tap=0, led='seed-12v-rgbw-100', count=90, tapAt='data')
+    assert [t['pixel'] for t in c.taps[:6]] == [1, 90] * 3
+    c, _ = make(perPort=2, zigzag=True, tap=100)
+    assert [x['power'] for x in c.wires['links']] == [True] * 3                                      # 40 pixels on one tap: power goes through the join
+    c, _ = make(perPort=2, share='same data')
+    assert [w['port'] for w in c.wires['strings'][:6]] == [1, 1, 2, 2, 3, 3] and all(w['label'] for w in c.wires['strings'])
     print('ok joins and power taps')
 
 

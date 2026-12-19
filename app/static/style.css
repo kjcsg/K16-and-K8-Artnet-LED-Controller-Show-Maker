@@ -137,3 +137,11 @@ body:not([data-studio=paint]) .vtools .paint-only + button { border-radius: 6px 
 .caution { background: #ffd84d; color: #2a2200; border-radius: 8px; padding: 10px 14px; margin: 16px 0; font-size: 14px; line-height: 1.5; } .taps summary { color: var(--text); }
 @media print { .caution { background: #ffd84d !important; print-color-adjust: exact; -webkit-print-color-adjust: exact; } }
 .joinbar { position: static; margin: 0 0 8px; } .joinbar span { flex: 1 1 340px; }
+.wirekey { margin-top: 8px; border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; font-size: 12px; line-height: 1.35; }
+.wirekey[open] { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 2px 16px; } .wirekey summary { grid-column: 1 / -1; } .wirekey::details-content { display: contents; }
+.wirekey.hidden { display: none; }
+.wirekey summary { cursor: pointer; color: var(--text); } .wirekey div { margin-top: 5px; padding-left: 30px; position: relative; } .wirekey i { position: absolute; left: 0; top: 1px; font-style: normal; text-align: center; }
+.k-port, .k-tap { width: 18px; height: 18px; line-height: 15px; border-radius: 50%; border: 2px solid #59bfff; background: #0d1117; font-size: 11px; font-weight: bold; } .k-tap { background: #e2342d; border-color: #fff; }
+.k-line, .k-join, .k-split { width: 22px; height: 0; border-top: 3px solid #59bfff; margin-top: 7px; } .k-join { border-color: #ffd166; } .k-pow { border-bottom: 3px solid #ff5046; height: 8px; margin-top: 4px; } .k-split { border-top: 2px dashed #c8a0ff; }
+.joinhead { margin: 10px 0 4px; color: var(--muted); font-size: 12px; } .joincards { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; }
+.joincard { display: flex; flex-direction: column; gap: 3px; text-align: left; padding: 6px 8px 8px; background: #12171e; } .joincard.on { border-color: var(--accent); background: #16291f; box-shadow: 0 0 0 1px var(--accent); } .joincard svg { width: 100%; height: auto; } .joincard b { font-size: 13px; } .joincard span { font-size: 11.5px; color: var(--muted); line-height: 1.35; }

@@ -295,9 +295,9 @@ class Compiled:
                 c['col'] = c['col'] + col_base
             col_base += max((int(c['col'].max()) - col_base + 1 for c in coords), default=0)
             pre.append(dict(sh=sh, name=name, led=led, order=order, strs=strs, coords=coords, same=same, groups=groups, runs=runs,
-                            want=int(num(sh.get('port'), 0, MAX_PORTS, 0)), tap=int(num(sh.get('tap'), 0, 5000, 0)) or led['inject'], fit=fit))
+                            want=int(num(sh.get('port'), 0, MAX_PORTS, 0)), tap=int(num(sh.get('tap'), 0, 5000, 0)) or led['inject'], tap_at=sh.get('tapAt'), fit=fit))
 
-        self.taps, starts = [], set()                                  # power feed points; strings where a port begins
+        self.taps, self.own_tap, starts = [], set(), set()                                  # power feed points; strings where a port begins
         runs_of, made = self._join(pre, layout.get('joins'))
         for si, d in enumerate(pre):
             chain = d['sh'].get('chain')
@@ -455,20 +455,27 @@ class Compiled:
         return out, made
 
     def _power(self, si, e, run):
-        """Where power goes in: at the start of a string when the ones before it use up a feed, and along strings that are too long."""
+        """Where power goes in: at the next string when the ones before it use up a feed, and along strings that are too long.
+        Taps go on the end of the string nearest to where the port's data wire arrives, so flipped strings don't need power at the far end."""
         limit, strs, shape = e['tap'], e['strs'], self.shapes[si]
         for copy in (range(len(range(run[0][1], len(strs), e['groups']))) if e['same'] else [0]):
-            tap = None
+            tap, origin = None, None
             for _, k, back in run:
                 k += copy * e['groups']
                 n = len(strs[k])
+                first, last = (strs[k][-1], strs[k][0]) if back else (strs[k][0], strs[k][-1])
+                if origin is None:
+                    origin = first
+                turn = e['tap_at'] != 'data' and np.linalg.norm(last - origin) < np.linalg.norm(first - origin) - 0.1 * np.linalg.norm(last - first)
+                far = bool(back) != bool(turn)                         # count from the last pixel of the string
                 parts = -(-n // limit)
                 if parts == 1 and tap and tap['px'] + n <= limit:
                     tap['px'] += n
                     continue
+                self.own_tap.add((si, k))
                 for j in range(parts):
                     a, b = j * n // parts, (j + 1) * n // parts
-                    tap = dict(shape=si, string=k + 1, pixel=n - a if back else a + 1, px=b - a, at=strs[k][n - 1 - a if back else a])
+                    tap = dict(shape=si, string=k + 1, pixel=n - a if far else a + 1, px=b - a, at=strs[k][n - 1 - a if far else a])
                     self.taps.append(tap)
                 if parts > 1:
                     tap = None
@@ -478,21 +485,31 @@ class Compiled:
     def _drawing(self, pre, runs_of, made, starts):
         """Every string from where data enters to where it leaves, and the wires between them, for the 3D view."""
         dot = lambda p: [round(float(v), 4) for v in p]                # noqa: E731
-        strings, links = [], []
+        strings, links, tail, head = [], [], {}, {}
+        fine = max(8, min(160, 4000 // max(sum(len(e['strs']) for e in pre), 1)))       # points to draw along each string
+        for g in self.segments:
+            for k in g['strings']:
+                head.setdefault((g['shape'], k - 1), g)
         for run in (r for rs in runs_of for r in rs):
-            last = None
+            last = was = None
             for si, k, back in run:
-                e = pre[si]
+                e, port = pre[si], head[si, k]['port']
+                onto = last is None and head[si, k]['byte'] and tail.get(port)           # carries on from another shape on the same port
                 for kk in (range(k, len(e['strs']), e['groups']) if e['same'] else [k]):
                     q = e['strs'][kk][::-1] if back else e['strs'][kk]
                     m = max(0, (len(q) - 1) // 2)
-                    strings.append(dict(shape=si, str=kk, rev=back, a=dot(q[0]), b=dot(q[-1]), mid=[dot(q[m]), dot(q[min(m + 1, len(q) - 1)])], fed=last is not None, same=e['same']))
+                    strings.append(dict(shape=si, str=kk, rev=back, a=dot(q[0]), b=dot(q[-1]), mid=[dot(q[m]), dot(q[min(m + 1, len(q) - 1)])], fed=last is not None, same=e['same'],
+                                        port=port + 1, label=port != was and not onto, copy=(kk - k) // e['groups'] if e['same'] else 0, tap=(si, kk) in self.own_tap,
+                                        path=[dot(q[i]) for i in sorted({round(v) for v in np.linspace(0, len(q) - 1, min(len(q), fine))})]))
                     if kk != k:
-                        links.append(dict(a=dot(e['strs'][k][0]), b=dot(q[0]), kind='split'))
+                        links.append(dict(a=dot(e['strs'][k][0]), b=dot(q[0]), kind='split', port=port + 1, power=False))
                 q = e['strs'][k][::-1] if back else e['strs'][k]
+                if onto:
+                    links.append(dict(a=dot(onto[0]), b=dot(q[0]), kind='run', port=port + 1, power=False))
                 if last is not None and (si, k, len(q) - 1 if back else 0) not in starts:
-                    links.append(dict(a=dot(last), b=dot(q[0]), kind='hand' if (si, k) in made else 'run'))
-                last = q[-1]
+                    links.append(dict(a=dot(last), b=dot(q[0]), kind='hand' if (si, k) in made else 'run', port=port + 1, power=(si, k) not in self.own_tap))
+                last, was = q[-1], max((g['port'] for g in self.segments if g['shape'] == si and k + 1 in g['strings']), default=port)
+                tail[was] = [last]
         return dict(strings=strings, links=links)
 
     @staticmethod

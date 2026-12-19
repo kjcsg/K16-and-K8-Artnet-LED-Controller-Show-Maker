@@ -71,6 +71,7 @@ spreads a fixed count over the shape instead.
 | First port | Puts the shape on a port you pick |
 | Strings per port | How many strings of a tree, matrix or curtain share one port |
 | How strings are joined | See the next section |
+| Power taps go | At the same end as the port, which is the easiest to reach, or where data enters each string |
 | Pixels between power taps | How many pixels one power connection feeds. 0 uses the usual number for the LED type |
 | Continue from the shape above | Joins this shape to the end of the previous one on the same port |
 | Data enters at the other end | Flips the direction |
@@ -79,14 +80,14 @@ spreads a fixed count over the shape instead.
 
 ![A curtain with strings joined in pairs, showing data direction and power taps](screenshots/wiring.png)
 
-**How strings are joined** sets the wiring for a whole tree, matrix or curtain:
+**How strings are joined** sets the wiring for a whole tree, matrix or curtain. Each choice has a small picture in the app:
 
 | Choice | What it means |
 |---|---|
-| Not joined | Every string has its own port |
-| Up one string, down the next | The end of one string connects to the string beside it, which is flipped. Data goes up one and down the next |
+| One string per port | Every string has its own port |
+| Up one, down the next | The end of one string connects to the string beside it, which is flipped. Data goes up one and down the next |
 | End to start | Every string faces the same way, so a data wire runs back from the end of one to the start of the next |
-| Split from one wire | One port feeds several strings at once, and they all show the same picture |
+| Split from one port | One port feeds several strings at once, and they all show the same picture |
 
 Use **Strings per port** to set how many strings are in each chain. Flipping a string changes its wiring, not the picture.
 
@@ -98,11 +99,21 @@ To join strings one at a time, click **Join strings** above the 3D view:
 
 Zoom in, or use the **Top** view, if the ends are close together. **Undo** works here too.
 
-Tick **Data wiring** to see where each port goes in, an arrow on every string for its data direction, and the wires between
-strings. Blue arrows are flipped strings. Tick **Power taps** to see where to connect power and how many amps go in at each point.
+Tick **Data wiring** and **Power taps** to draw the wiring over the dimmed lights:
 
-The app assumes that joining strings joins their power wires as well as data, and adds a tap before too many pixels share one. If two
-neighbouring taps use different power supplies, cut the positive wire between them, and keep the grounds joined.
+| Mark | What it means |
+|---|---|
+| Number in a circle | Run a data wire from that port to here. The same number on two strings means one port feeds both |
+| Coloured line with an arrow | A string and its data direction. Each port has its own colour |
+| Yellow line | A join. Connect data and ground only, because the next string has its own power |
+| Yellow and red lines | A join that also passes power on. Connect all the wires |
+| Dashed purple line | Strings split from one port |
+| Red bolt with amps | A wire straight from the power supply to this spot |
+
+Point at a string to highlight its port and see where its data and power come from.
+
+The app adds a power tap before too many pixels share one. With *Up one, down the next*, the taps for both strings go at the end near
+the port, so you don't need to run power to the far end. Keep the grounds of every string and supply joined.
 
 ### Move around the 3D view
 
