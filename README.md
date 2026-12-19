@@ -1,23 +1,28 @@
-# Tree Show Maker
+# LED Show Maker for K16 and K8 controllers
 
-A web app for designing LED tree shows and exporting them to the SD card of a K16 or K8 pixel controller.
-It writes the controller's `.led` files directly, so you don't need LedMagic or Windows.
+Design a light display in real measurements, see what to buy, animate it, test it live over Art-Net, then export it to the
+SD card of a K16 or K8 pixel controller. It runs in your browser and writes the controller's `.led` files directly, so you
+don't need LedMagic or Windows.
 
-![Tree Show Maker](screenshot.png)
+![Animating a front yard with a tree, star, candy canes and arches](screenshots/animate.png)
 
-- Build programs from clips (spirals, twinkles, meteors, fire, snow and more), with fades between them
-- Live preview of the tree, drawn from the same renderer as the export
-- True RGBW support, including the white LED, and plain RGB
-- String tester clip that lights one port at a time
-- Import `.led` card files, either to reopen your own shows or to reuse other programs as recordings
+- **Design any shape:** trees, rooflines, windows, arches, stars, matrices, icicles, or a path you draw yourself
+- **Plan the build:** LED counts, power supplies, controllers, feed wires, fuses and a port-by-port wiring list
+- **Animate it** with clips and layers, aimed at all of the display or just some shapes
+- **Test it live** over Art-Net before you touch the SD card
+- **Export** `.led` card files, and import them again later
+
+Contents: [Run it](#run-it) · [Quick start](#quick-start) · [Design](#1-design-your-display) · [3D view](#move-around-the-3d-view) ·
+[Animate](#2-animate-it) · [Build plan](#3-check-the-build-plan) · [Live test](#4-test-it-live-over-art-net) ·
+[SD card](#5-put-it-on-the-sd-card) · [Controllers](#which-controllers-work)
 
 ## Run it
 
 You need [Docker](https://docs.docker.com/get-docker/).
 
 ```
-git clone https://github.com/kjcsg/tree-show-maker.git
-cd tree-show-maker
+git clone https://github.com/kjcsg/K16-and-K8-Artnet-LED-Controller-Show-Maker.git
+cd K16-and-K8-Artnet-LED-Controller-Show-Maker
 docker compose up -d --build
 ```
 
@@ -25,56 +30,190 @@ Open http://localhost:7810. Shows and exports are kept in the `data` Docker volu
 
 The app has no login. Run it on your home network and don't expose it to the internet.
 
-## Which controllers work
+To update, run `git pull` and then `docker compose up -d --build`. Older shows open with a tree design that matches their
+old settings and play exactly as before. Enter the tree's real height and width in the Design tab to get useful plan numbers.
 
-Pick yours under **Tree settings > Controller**.
+## Quick start
 
-| Option | Ports | Status |
-|---|---|---|
-| K16 | 16 | Works. Tested on a CANRIA K16 ARTNET+DMX (LedMagic model K-16000-ALL) |
-| K8, one file per program | 8 | Not tested on a K8. The layout matches 8-port files exported by LedMagic |
-| K8, single card file | 8 | Not tested on a K8. Try it if the other K8 option doesn't play |
+1. Click **New**, name the show and pick a starting point: an example, the design you have open, or nothing.
+2. In **1. Design**, add shapes, type in their sizes and choose the LEDs.
+3. In **2. Animate**, add programs and clips.
+4. In **3. Build plan**, see what to buy and how to wire it.
+5. Click **Live test** to play it on the real lights, or **Export for SD card** to make the card file.
 
-If you try a K8, please open an issue and say which option played, or what the controller did.
+Everything saves by itself. Use the arrows in the header, or Ctrl+Z and Ctrl+Y, to undo and redo.
 
-Other controllers may work if their software is LedMagic and their card files start with `xbltk` or `xhmx`.
-Controllers that use LedEdit files, such as the T-1000S, are not supported. Neither is live Art-Net output.
+## 1. Design your display
 
-## Set up your tree
+![Designing a house front, with port numbers shown](screenshots/design.png)
 
-In **Tree settings**:
+**Add a shape** from the list on the left. There are straight lines, arches, circles, rectangles, stars, hearts, candy canes,
+spirals, trees, matrices, curtains and icicles, starbursts, balls and boxes. For anything else, choose **Custom path** and
+click points in the view. Each click shows the length so far. Press Enter or double-click to finish.
 
-- **Port size:** 512 plays faster. Use 1024 only if a port has more than 512 RGB or 384 RGBW pixels.
-- **LED type and colour order:** choose RGB or RGBW to match your LEDs. If colours come out wrong, run the string tester
-  with the "red, green, blue, white" pattern and pick the order that fixes it.
-- **Ports used**, **seeds per string** and **strings on each port**. A port can drive two strings on opposite sides of the tree.
+**Set the size** on the right, in feet, inches, metres or centimetres. Pick the unit at the bottom left.
 
-The frame rate is set on the controller, not in the file. On the K16 each frame takes about (100 - speed) x 5 ms,
-so speed 95 is 40 frames per second. The app shows the speed to use.
+**Move a shape** by dragging it, or by dragging a coloured arrow to move it in one direction. Switch to **Turn shape** to rotate
+it with the same handles. You can also type exact positions and angles. **Snap** keeps things on a small grid.
 
-## Copy a show to the SD card
+**Choose the LEDs.** The list has common pixel strings and strips with typical voltage, spacing, colours and power. If yours differ, click
+**Change these values** to make your own type with its voltage, power, RGB or RGBW, spacing, pixels per string and more.
 
-1. Click **Export for SD card** and download the file.
-2. Format the card as FAT32. Do this every time, because the controller needs the file stored in one piece.
-3. Copy the `.led` file onto the card. For the one-file-per-program option, unzip the download first and copy every `.led` file.
-4. Put the card in the controller, power it on and set the speed.
+**Choose how many LEDs.** **Fit to the length** works out the count from the size and the LED spacing. **Set the number**
+spreads a fixed count over the shape instead.
 
-## Test your strings
+**Wiring.** Shapes get ports in list order, and you can override this for each shape:
+
+| Setting | What it does |
+|---|---|
+| First port | Puts the shape on a port you pick |
+| Strings per port | How many strings of a tree, matrix or curtain share one port |
+| Strings that share a port are | *One after another* joins them end to end. *Split from one wire* shows the same picture on each |
+| Every second string runs back | For zigzag wiring, such as most matrices |
+| Continue from the shape above | Joins this shape to the end of the previous one on the same port |
+| Data enters at the other end | Flips the direction |
+
+Tick **Port numbers** to see where each port's data wire goes in.
+
+### Move around the 3D view
+
+| | Mouse | Touch | Keys (click the view first) |
+|---|---|---|---|
+| Rotate | Drag | One finger | Arrows |
+| Pan | Right-drag or Shift-drag | Two fingers | Shift + arrows |
+| Zoom | Wheel, towards the pointer | Pinch | + and - |
+| Tilt | Alt-drag | Twist | Q and E |
+| Move | | | W A S D |
+| Show everything | **Fit** button | **Fit** button | F |
+
+The buttons above the view pick what a plain drag does, and jump to the front, side, top or 3D view. Click
+**Perspective** to switch to a flat view, which is handy for lining things up. **Spin** turns the display slowly.
+
+## 2. Animate it
+
+![Animating a house front with a different clip on each part](screenshots/house.png)
+
+A show is a list of **programs**, in the order the controller plays them. A program is a list of **clips** that play one after
+another and then loop. Each clip is an effect (spiral, twinkle, chase, snow, fire, meteors and more) with its own colours, length and
+fade-in.
+
+- **Lights:** choose which shapes a clip plays on.
+- **Spread the effect:** run it on each shape separately, across the whole picture as seen from the front, around the whole
+  design, or along each string.
+- **Play at the same time as the clip above:** turns a clip into a layer. Use it to give the star its own effect while the tree does
+  something else. A layer can cover what is underneath or add its light to it.
+
+Colours have a separate white slider for the white LED in RGBW pixels.
+
+### Test your strings
 
 Add a clip and choose **String tester**. It lights one port at a time in a solid colour, red/green/blue/white, a fill, or a
-single moving dot. Set the first and last port to the same number to stay on one port. Strings wired to the same port
-always light together.
+single moving dot. Strings split from the same port light together. If the colours come out wrong, use the "red, green, blue, white"
+pattern and change **Colour order** in the Design tab until they match.
 
-## Import a .led file
+## 3. Check the build plan
 
-A `.led` file holds only finished frames, not effect settings. Exports from this app carry a small tag, and the app keeps a
-copy of the show in its data folder, so importing one on the same install reopens the show with every setting. Any other file
-comes in as recorded frames that you can trim, reorder and fade.
+![The build plan with LED counts, power supplies and wiring](screenshots/plan.png)
 
-## How the format works
+The **Build plan** tab adds up the whole design:
 
-See [FORMAT.md](FORMAT.md). It was worked out by reverse engineering LedMagic so that other software can write these files.
-This project isn't affiliated with the makers of these controllers or of LedMagic.
+- LEDs, length, watts and amps for each shape
+- What to buy: strings or reels, power supplies and controllers
+- Power feeds, wire gauge, voltage drop and fuse size
+- Which shape, string and LED range goes on each port
+
+Set the brightest level you'll run, how much spare supply capacity you want, the distance from the supply to the lights, and a supply size if you
+already own some. **Download CSV** opens in any spreadsheet.
+
+The numbers are estimates from typical LED specs. Measure a real string before you buy supplies, fuse every feed, and have mains
+wiring done by someone qualified.
+
+## 4. Test it live over Art-Net
+
+![The live test window](screenshots/live.png)
+
+**Live test** sends the open program to the controller over your network. Edits, pauses and jumps show up on the lights as you make them.
+
+Set up the controller first. These steps come from the K16 manual:
+
+1. Take the SD card out. The controller only goes online without a card.
+2. Connect its **NET IN** socket to your network. Wired is best for both the controller and the computer running the app.
+3. Hold **SET** while you power it on, until the screen shows **H** and a number. **MODE** moves between settings, **Speed +** and
+   **Speed -** change them, and **SET** saves.
+
+| Screen | Meaning | Set it to |
+|---|---|---|
+| H | Points per port | The value the app shows: H170, H340, H510, H680 or HA20 |
+| C | Last part of the controller's IP address | Any free address on your network, such as C192 for 192.168.1.192 |
+| d | Channels per universe | d510, to match the app |
+| F | Most universes in use | Leave at the default, F256 |
+
+The first three parts of the address must match your network. If several controllers are chained from **NET OUT** to
+**NET IN**, only the first one needs setting up.
+
+Then in the app:
+
+1. Click **Live test** and type the controller's IP address.
+2. Click **Test strings** to light one port at a time and check the wiring.
+3. Click **Start** to play the open program. The button in the header shows **Live** while it's sending.
+4. Click **Stop** to turn the lights off. It also stops by itself about 90 seconds after the page is closed, unless you tick
+   **Keep playing when this page is closed**.
+
+Nothing lighting up? Art-Net has no replies, so the app can't tell whether the lights got the data. Check that:
+
+- the SD card is out and the IP address is right
+- the H and d values match what the app shows
+- the controller and the computer running the app are on the same network, with no firewall blocking UDP port 6454
+- the first universe is 0 (under **More options**). Some other controllers count from 1
+
+The app sends standard Art-Net, so other Art-Net pixel controllers may work for live testing too. Universes are numbered in port
+order, with the same number for every port.
+
+## 5. Put it on the SD card
+
+1. Click **Controller** and pick your model, port size and frame rate.
+   **Port size** 512 plays faster. Use 1024 only if a port has more than 512 RGB or 384 RGBW pixels.
+2. Click **Export for SD card** and download the file.
+3. Format the card as FAT32. Do this every time, because the controller needs the file stored in one piece.
+4. Copy the `.led` file onto the card. If you got a zip, unzip it first. With more than one controller there is a folder for each
+   one's card.
+5. Put the card in, power on, and set the speed the app shows.
+
+The frame rate is set on the controller, not in the file. On the K16 each frame takes about (100 - speed) x 5 ms, so speed 95 is 40
+frames per second.
+
+### Import a .led file
+
+A `.led` file holds only finished frames, not your design or effects. Exports from this app carry a small tag, and the app keeps a
+copy of the show in its data folder, so importing one on the same install reopens the whole show. Any other file comes
+in as recorded frames that you can trim, reorder and fade.
+
+## Which controllers work
+
+| Option | Ports | SD card | Live Art-Net |
+|---|---|---|---|
+| K16 | 16 | Works. Tested on a CANRIA K16 ARTNET+DMX (LedMagic model K-16000-ALL) | Built from the manual, not yet tested on a controller |
+| K8, one file per program | 8 | Not tested on a K8. The layout matches 8-port files exported by LedMagic | Not tested |
+| K8, single card file | 8 | Not tested on a K8. Try it if the other K8 option doesn't play | Not tested |
+
+Designs that need more than one controller export a file for each, but playing several from SD cards in step hasn't been tested.
+
+If you try any of these, please open an issue and say what worked or what the controller did.
+
+Other controllers may work from SD card if their software is LedMagic and their card files start with `xbltk` or `xhmx`.
+Controllers that use LedEdit files, such as the T-1000S, are not supported.
+
+## For developers
+
+`app/` is a FastAPI server with a plain JavaScript front end and no build step. Run the checks, which need no hardware:
+
+```
+docker build -t led-show-maker -f app/Dockerfile .
+docker run --rm -v ./tests:/tests:ro led-show-maker python /tests/test_app.py
+```
+
+[FORMAT.md](FORMAT.md) describes the `.led` format. It was worked out by reverse engineering LedMagic so that other software can write
+these files. This project isn't affiliated with the makers of these controllers or of LedMagic.
 
 ## License
 

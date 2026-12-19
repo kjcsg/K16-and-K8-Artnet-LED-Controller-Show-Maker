@@ -1,0 +1,190 @@
+"""Checks the file writer, the layout engine, the build plan and the Art-Net output without any hardware.
+
+Run:  docker build -t led-show-maker -f app/Dockerfile . && docker run --rm -v ./tests:/tests:ro led-show-maker python /tests/test_app.py
+"""
+import os
+import socket
+import struct
+import sys
+import tempfile
+import time
+import zipfile
+
+for root in ('/opt/k16', os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')):
+    sys.path[:0] = [os.path.join(root, 'app'), os.path.join(root, 'k16tool')]
+import numpy as np      # noqa: E402
+import artnet           # noqa: E402
+import devices          # noqa: E402
+import effects          # noqa: E402
+import layout           # noqa: E402
+import ledimport        # noqa: E402
+import plan             # noqa: E402
+import render           # noqa: E402
+import starter          # noqa: E402
+
+
+def clip(effect, duration, **params):
+    return dict(effect=effect, duration=duration, fade=0, seed=1, params=params)
+
+
+def shape(type, led='ws2815-60', **kw):
+    d = {s['type']: s for s in layout.catalog()}[type]
+    s = dict(id=type, name=type, type=type, led=led, pos=[0, 1, 0], rot=[0, 0, 0], order=None, fit='spacing', count=50, perPort=0,
+             share='one after another', zigzag=False, chain=False, port=0, reverse=False, params={p['name']: p['default'] for p in d['params']})
+    s.update(kw)
+    return s
+
+
+def compare_files(show, tmp):
+    """Export, read every file back and compare every byte with what the renderer made."""
+    tree = render.tree_of(show)
+    comp = layout.of_show(show, tree)
+    dev = comp.dev
+    out = os.path.join(tmp, 'out')
+    render.export_show(show, out, tag=ledimport.make_tag('ab' * 16, 'Test'))
+    names = ['out']
+    if render.is_zip(dev, comp):
+        with zipfile.ZipFile(out) as z:
+            z.extractall(tmp)
+            names = sorted(n for n in z.namelist() if n.lower().endswith('.led'))
+    P = len(show['programs'])
+    assert len(names) == comp.controllers * (P if dev['files'] == 'programs' else 1), names
+    wants = [render.to_wire(render.render_program(p, tree, 0, render.program_frames(p, tree['fps']), comp), tree, comp) for p in show['programs']]
+    for k, fn in enumerate(names):
+        r = ledimport.LedReader(os.path.join(tmp, fn))
+        assert r.tag['name'] == 'Test'
+        c, progs = (k // P, [k % P]) if dev['files'] == 'programs' else (k, range(P))
+        for i, p in enumerate(progs):
+            want = wants[p]
+            got = r.wire(i, np.arange(len(want)))
+            assert r.progs[i]['nframes'] == len(want)
+            part = want[:, c * dev['ports']:(c + 1) * dev['ports']]
+            n = min(got.shape[2], part.shape[2])
+            assert np.array_equal(got[:, :part.shape[1], :n], part[:, :, :n]) and not part[:, :, n:].any() and wants[p].any()
+    for w in wants:                                                      # importing and exporting again changes nothing
+        assert np.array_equal(render.to_wire(render.from_wire(w, tree, comp), tree, comp), w)
+    return comp
+
+
+PROGRAMS = [dict(name='one', clips=[clip('spiral', 1, rainbow=True), clip('solid', 0.4)]), dict(name='two', clips=[clip('tester', 1.6, seconds=0.2)])]
+
+
+def check_old_shows():
+    """Shows from before the shape designer have no layout."""
+    for dev, d in devices.DEVICES.items():
+        for order in ('RGBW', 'GRBW', 'WRGB', 'GRB'):
+            for lights in (512, 1024):
+                with tempfile.TemporaryDirectory() as tmp:
+                    compare_files(dict(tree=dict(device=dev, ports=d['ports'], pixels=lights * 3 // len(order), mirror=1, order=order, fps=25, lights=lights), programs=PROGRAMS), tmp)
+        print('ok old show', dev)
+
+
+def check_designs():
+    led = {'ws2815-60': 3}
+    shapes = [shape('tree', 'bullet-12v-100'), shape('star'), shape('matrix', zigzag=True), shape('cane', 'sk6812-60', chain=False, reverse=True),
+              shape('path', points=[[0, 0, 0], [2, 1, 0], [4, 0, 0]], params=dict(closed='open'))]
+    ids = {x['id'] for x in layout.leds.LEDS}
+    for s in shapes:
+        if s['led'] not in ids:
+            s['led'] = next(x['id'] for x in layout.leds.LEDS if len(x['order']) == 4)
+    del led
+    progs = PROGRAMS + [dict(name='layers', clips=[clip('spiral', 1, rainbow=True), dict(clip('sparkle', 1), over=True, targets=['star', 'matrix'], blend='add', map='across')])]
+    for dev in devices.DEVICES:
+        for count in (1, 3):
+            design = [dict(s, id='%s%d' % (s['id'], i), pos=[i * 3, 1, 0]) for i in range(count) for s in shapes]
+            for s in design:
+                s['name'] = s['id']
+            p2 = [dict(p, clips=[dict(c, targets=[t + '0' for t in c['targets']]) if c.get('targets') else c for c in p['clips']]) for p in progs]
+            with tempfile.TemporaryDirectory() as tmp:
+                comp = compare_files(dict(tree=dict(device=dev, fps=25, lights=1024), layout=dict(unit='ft', leds=[], shapes=design), programs=p2), tmp)
+            print('ok design', dev, comp.M, 'pixels', comp.ports, 'ports', comp.controllers, 'controllers')
+    for t in (s['type'] for s in layout.catalog()):
+        pts = dict(points=[[0, 0, 0], [1, 1, 0]]) if t == 'path' else {}
+        comp = layout.of_show(dict(layout=dict(shapes=[shape(t, **pts)])), render.tree_of(dict(tree=dict(device='k16'))))
+        assert comp.M > 0 and np.isfinite(comp.led_pos).all(), t
+    print('ok every shape')
+
+
+def check_plan():
+    """100 ft of 60 per metre, 12 V strip."""
+    s = shape('line', params=dict(length=30.48))
+    tree = render.tree_of(dict(tree=dict(device='k16')))
+    comp = layout.of_show(dict(layout=dict(shapes=[s])), tree)
+    led = layout.leds.BY_ID['ws2815-60']
+    p = plan.make(comp, tree, dict(level=100, reserve=20))
+    assert abs(p['leds'] - 30.48 * 60) <= 1, p['leds']
+    assert abs(p['watts'] - p['leds'] * led['watts']) < 1e-6
+    sup = p['supplies'][0]
+    assert sup['volts'] == 12 and sup['size'] * sup['count'] * 0.8 >= p['watts'] and sup['size'] * (sup['count'] - 1) * 0.8 < p['watts']
+    assert sum(w['pixels'] for w in p['wiring']) == p['pixels']
+    print('ok plan', p['leds'], 'LEDs', round(p['watts']), 'W', sup['count'], 'x', sup['size'], 'W')
+
+
+def check_artnet():
+    """Listens on this machine as if it were the controller."""
+    rx = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    rx.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 1 << 22)
+    rx.bind(('127.0.0.1', artnet.PORT))
+    rx.settimeout(2)
+    show = dict(starter.SHOW, live=dict(ips=['127.0.0.1'], first=5, rate=20, sync=True))
+    tree = render.tree_of(show)
+    comp = layout.of_show(show, tree)
+    prog = show['programs'][0]
+    want = render.to_wire(render.render_program(prog, tree, 40, 41, comp), tree, comp)[0]
+    artnet.player.start(show, prog, 1.0, True)                             # paused at 1 s = frame 40
+    patch = artnet.player.run.patch
+    got, syncs, t0, n = {}, 0, time.time(), 0
+    while time.time() - t0 < 2:
+        d = rx.recv(2000)
+        assert d[:8] == b'Art-Net\0'
+        op, = struct.unpack('<H', d[8:10])
+        if op == 0x5200:
+            syncs += 1
+            continue
+        u, size = struct.unpack('<H', d[14:16])[0], struct.unpack('>H', d[16:18])[0]
+        assert op == 0x5000 and d[11] == 14 and size == len(d) - 18 == 510 and d[12]
+        got[u] = d[18:]
+        n += 1
+    assert sorted(got) == list(range(5, 5 + patch.universes)) and patch.universes == comp.ports * patch.per
+    for port in range(comp.ports):
+        data = b''.join(got[5 + port * patch.per + i] for i in range(patch.per))
+        assert data[:want.shape[1]] == want[port].tobytes()[:len(data)] and any(want[port])
+    rate = syncs / 2
+    assert 17 < rate < 23, rate
+    artnet.player.stop()
+    time.sleep(0.2)
+    rx.setblocking(False)
+    last = {}
+    try:
+        while True:
+            d = rx.recv(2000)
+            if d[9] == 0x50:
+                last[d[14]] = d[18:]
+    except BlockingIOError:
+        pass
+    assert len(last) == patch.universes and not any(any(x) for x in last.values())         # lights go off at the end
+    for bad in ('8.8.8.8', 'lights', ''):
+        try:
+            artnet.player.start(dict(show, live=dict(ips=[bad])), prog)
+            raise SystemExit('accepted ' + bad)
+        except ValueError:
+            pass
+    print('ok Art-Net', patch.universes, 'universes', rate, 'frames per second')
+
+
+def check_tester():
+    tree = render.tree_of(dict(tree=dict(device='k16', ports=12, pixels=50, mirror=1)))
+    comp = layout.of_show({}, tree)
+    for pattern in ('solid', 'red, green, blue, white', 'fill up', 'single dot'):
+        f = render.render_program(dict(clips=[clip('tester', 60, pattern=pattern)]), tree, 0, 60 * int(tree['fps']), comp)[::20]
+        lit = render.to_wire(f, tree, comp).any(axis=2)
+        assert (lit.sum(1) == 1).all() and lit.any(0).sum() == 12
+    print('ok string tester')
+
+
+if __name__ == '__main__':
+    check_tester()
+    check_plan()
+    check_artnet()
+    check_designs()
+    check_old_shows()

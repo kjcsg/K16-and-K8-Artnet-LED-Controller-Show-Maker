@@ -21,20 +21,14 @@ def catalog():
 
 
 def check_tree(t):
-    """Raise ValueError when the settings do not fit the controller."""
+    """Raise ValueError when the controller settings are not usable. Returns the controller profile."""
     d = DEVICES.get(t.get('device'))
     if d is None:
         raise ValueError('unknown controller')
-    order = t.get('order', '')
-    if sorted(order) not in (sorted('RGB'), sorted('RGBW')):
-        raise ValueError('bad colour order')
     if int(t['lights']) not in (512, 1024):
         raise ValueError('port size must be 512 or 1024')
-    if not 1 <= int(t['ports']) <= d['ports']:
-        raise ValueError('the %s has %d ports' % (d['short'], d['ports']))
-    most = int(t['lights']) * 3 // len(order)
-    if not 1 <= int(t['pixels']) <= most:
-        raise ValueError('at most %d %s pixels per port in %d mode' % (most, order, int(t['lights'])))
     if not 1 <= float(t['fps']) <= 60:
         raise ValueError('bad frame rate')
+    if not 0 <= float(t['brightness']) <= 100 or not 0.5 <= float(t.get('gamma', 2.2)) <= 5:
+        raise ValueError('bad brightness or fade curve')
     return d

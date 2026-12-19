@@ -1,4 +1,4 @@
-"""Tree Show Maker: web server. Shows are JSON files in /data/shows, exports go to /data/exports."""
+"""LED Show Maker: web server. Shows are JSON files in /data/shows, exports go to /data/exports."""
 import json
 import os
 import re
@@ -10,10 +10,15 @@ import numpy as np
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
+from starlette.concurrency import run_in_threadpool
 
+import artnet
 import devices
 import effects
+import layout
 import ledimport
+import leds
+import plan
 import render
 import starter
 
@@ -29,7 +34,7 @@ for d in (EXPORTS, SNAPS, IMPORTS):
 HERE = os.path.dirname(os.path.abspath(__file__))
 MAX_PREVIEW_FRAMES = 1200
 
-app = FastAPI(title='Tree Show Maker', docs_url=None, redoc_url=None)
+app = FastAPI(title='LED Show Maker', docs_url=None, redoc_url=None)
 jobs = {}
 _lock = threading.Lock()
 
@@ -50,9 +55,37 @@ if not os.listdir(SHOWS):
         json.dump(starter.SHOW, f, indent=1)
 
 
+def with_layout(show):
+    """Shows saved before the shape designer get a design that matches their old tree settings."""
+    if not show.get('layout'):
+        show['layout'] = layout.from_tree(render.tree_of(show))
+    return show
+
+
+def setup_of(body):
+    """Checked controller settings and compiled layout from a request body."""
+    try:
+        tree = render.tree_of(body)
+        devices.check_tree(tree)
+        return tree, layout.of_show(body, tree)
+    except (ValueError, TypeError, KeyError, AttributeError, OverflowError) as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post('/api/layout')
+async def compile_layout(request: Request):
+    """Body: {tree, layout}. LED positions for the 3D view, plus the build plan."""
+    body = await request.json()
+    tree, comp = await run_in_threadpool(setup_of, body)
+    return dict(pos=np.round(comp.led_pos, 4).ravel().tolist(), px=comp.led_px.tolist(), shape=comp.led_shape.tolist(), pixels=comp.M, ports=comp.ports,
+                port=(comp.f['port'][comp.led_px] + 1).tolist() if comp.M else [],
+                warnings=comp.warnings, plan=plan.make(comp, tree, (body.get('layout') or {}).get('plan')))
+
+
 @app.get('/api/effects')
 def get_effects():
-    return dict(effects=effects.catalog(), tree=render.DEFAULT_TREE, devices=devices.catalog())
+    return dict(effects=effects.catalog(), tree=render.DEFAULT_TREE, devices=devices.catalog(),
+                leds=leds.LEDS, shapes=layout.catalog())
 
 
 @app.get('/api/shows')
@@ -70,7 +103,7 @@ def get_show(name: str):
     if not os.path.exists(p):
         raise HTTPException(404, 'no such show')
     with open(p) as f:
-        return json.load(f)
+        return with_layout(json.load(f))
 
 
 @app.put('/api/shows/{name}')
@@ -110,22 +143,17 @@ def delete_show(name: str):
 
 @app.post('/api/render')
 async def render_preview(request: Request):
-    """Body: {tree, program, start (frame), count}. Returns raw bytes: count x ports x pixels x RGBW."""
+    """Body: {tree, layout, program, start (frame), count}. Returns raw bytes: count x pixels x RGBW."""
     body = await request.json()
-    tree = render.tree_of(dict(tree=body.get('tree')))
+    tree, comp = setup_of(body)
     try:
-        devices.check_tree(tree)
-    except (ValueError, TypeError, KeyError) as e:
-        raise HTTPException(400, str(e))
-    prog = body['program']
-    total = render.program_frames(prog, float(tree['fps']))
-    start = max(0, int(body.get('start', 0)))
-    count = max(1, min(int(body.get('count', MAX_PREVIEW_FRAMES)), MAX_PREVIEW_FRAMES))
-    try:
-        frames = render.render_program(prog, tree, start, start + count)
+        prog = body['program']
+        total = render.program_frames(prog, float(tree['fps']))
+        start = max(0, int(body.get('start', 0)))
+        count = max(1, min(int(body.get('count', MAX_PREVIEW_FRAMES)), MAX_PREVIEW_FRAMES, max(1, 4000000 // max(comp.M, 1))))
+        data = await run_in_threadpool(lambda: render.to_display(render.render_program(prog, tree, start, start + count, comp), tree).tobytes())
     except Exception as e:  # bad parameter values from the editor
         raise HTTPException(400, 'render failed: %s' % e)
-    data = render.to_display(frames, tree).tobytes()
     return Response(data, media_type='application/octet-stream',
                     headers={'X-Total-Frames': str(total), 'X-Start': str(start), 'X-Count': str(count)})
 
@@ -148,11 +176,8 @@ async def start_export(request: Request):
     body = await request.json()
     show = body['show']
     fname = re.sub(r'[^A-Za-z0-9_\-]', '_', body.get('filename') or 'TREE_SHOW')[:40]
-    try:
-        dev = devices.check_tree(render.tree_of(show))
-    except (ValueError, TypeError, KeyError) as e:
-        raise HTTPException(400, str(e))
-    fname += '.zip' if dev['files'] == 'programs' else '.led'
+    tree, comp = setup_of(show)
+    fname += '.zip' if render.is_zip(devices.DEVICES[tree['device']], comp) else '.led'
     with _lock:
         if any(j['state'] == 'running' for j in jobs.values()):
             raise HTTPException(409, 'an export is already running')
@@ -219,13 +244,41 @@ async def import_led(request: Request, filename: str = 'upload.led'):
             with open(sp) as f:
                 snap = json.load(f)
             os.remove(tmp)
-            out.update(kind='show', name=snap.get('name'), exported=snap.get('exported'), show=snap['show'],
+            out.update(kind='show', name=snap.get('name'), exported=snap.get('exported'), show=with_layout(snap['show']),
                        suggested=_unique_show_name(snap.get('name')))
             return out
     os.replace(tmp, path)
     ledimport._cache.pop(tmp, None)
     out.update(kind='recording', source=src, suggested=_unique_show_name(os.path.splitext(base)[0]))
     return out
+
+
+@app.get('/api/live')
+def live_status():
+    return artnet.player.status(touch=True)
+
+
+@app.post('/api/live')
+def live_start(body: dict):
+    """Body: {show, program, pos}. Start sending a program over Art-Net, or replace what is being sent."""
+    try:
+        return artnet.player.start(body['show'], body['program'], body.get('pos', 0), body.get('freeze', False))
+    except Exception as e:
+        raise HTTPException(400, str(e))
+
+
+@app.delete('/api/live')
+def live_stop():
+    artnet.player.stop()
+    return dict(running=False)
+
+
+@app.middleware('http')
+async def revalidate(request: Request, call_next):
+    """Browsers check for a newer page after an update instead of using their stored copy."""
+    r = await call_next(request)
+    r.headers.setdefault('Cache-Control', 'no-cache')
+    return r
 
 
 app.mount('/', StaticFiles(directory=os.path.join(HERE, 'static'), html=True), name='static')

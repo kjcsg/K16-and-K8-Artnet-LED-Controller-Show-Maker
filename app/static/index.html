@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Tree Show Maker</title>
-<link rel="stylesheet" href="style.css">
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path d='M8 1 2 15h12z' fill='%2322aa55'/></svg>">
+<title>LED Show Maker</title>
+<link rel="stylesheet" href="style.css?v=2">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><circle cx='8' cy='8' r='6' fill='%232fbf71'/></svg>">
 </head>
 <body>
 <header>
-  <h1>🎄 Tree Show Maker</h1>
+  <h1>LED Show Maker</h1>
   <div class="showbar">
     <select id="showSel" title="Show"></select>
     <button id="newShow" title="New show">New</button>
@@ -17,18 +17,33 @@
     <button id="delShow" title="Delete this show">Delete</button>
     <span id="saveState" class="muted"></span>
   </div>
+  <nav class="tabs">
+    <button data-mode-btn="design">1. Design</button><button data-mode-btn="animate">2. Animate</button><button data-mode-btn="plan">3. Build plan</button>
+  </nav>
   <div class="actions">
+    <button id="undoBtn" title="Undo (Ctrl+Z)">↶</button><button id="redoBtn" title="Redo (Ctrl+Y)">↷</button>
+    <button id="liveBtn" title="Play on the real lights over the network">Live test</button>
     <button id="importBtn" title="Open a .led file: a show exported from this app, or any other K8/K16 card file">Import .led</button>
     <input id="importFile" type="file" accept=".led" class="hidden">
-    <button id="settingsBtn">Tree settings</button>
+    <button id="settingsBtn">Controller</button>
     <button id="exportBtn" class="primary">Export for SD card</button>
   </div>
 </header>
 
 <main>
+  <section id="shapePane" class="pane">
+    <h2>Shapes <span class="muted small">(in wiring order)</span></h2>
+    <ol id="shapes" class="list"></ol>
+    <select id="addShape" title="Add a shape"><option value="">+ Add a shape…</option></select>
+    <div id="designTotals" class="totals"></div>
+    <p id="layErr" class="err"></p>
+    <div id="layWarn"></div>
+    <label class="field"><span>Measure in</span><select id="unitSel"><option value="ft">feet</option><option value="in">inches</option><option value="m">metres</option><option value="cm">centimetres</option></select></label>
+  </section>
+
   <section id="progPane" class="pane">
     <h2>Programs <span class="muted small">(in the controller's play order)</span></h2>
-    <ol id="programs"></ol>
+    <ol id="programs" class="list"></ol>
     <div class="row wrap">
       <button id="addProg">+ Add</button>
       <button id="dupProg">Duplicate</button>
@@ -43,14 +58,28 @@
       <button id="playBtn" class="icon" title="Play / pause">⏸</button>
       <input id="scrub" type="range" min="0" max="0" value="0">
       <span id="clock" class="mono">0:00.0</span>
-      <select id="viewSel" title="View">
-        <option value="tree">Tree</option>
-        <option value="flat">Flat</option>
-      </select>
     </div>
-    <div class="cvwrap"><canvas id="cv"></canvas><div id="pvStatus" class="pvstatus"></div></div>
+    <div class="vtools">
+      <span class="grp"><button data-tool="orbit" title="Drag to look around">Rotate</button><button data-tool="pan" title="Drag to slide the view (or drag with the right button)">Pan</button><button data-tool="zoom" title="Drag up or down to zoom (or use the wheel)">Zoom</button><button data-tool="roll" title="Drag sideways to tilt (or hold Alt)">Tilt</button></span>
+      <span class="grp"><button data-look="front">Front</button><button data-look="right">Side</button><button data-look="top">Top</button><button data-look="3d">3D</button><button id="fitBtn" title="Show everything (F)">Fit</button></span>
+      <span class="grp"><button id="flatBtn" title="Switch between perspective and flat"></button><button id="spinBtn" title="Turn slowly by itself">Spin</button><button id="helpBtn" title="Mouse, touch and keyboard controls">?</button></span>
+      <span class="grp design-only"><button data-g="move" title="The coloured handles move the shape">Move shape</button><button data-g="turn" title="The coloured handles turn the shape">Turn shape</button></span>
+      <label class="row small design-only"><input type="checkbox" id="snapBox" checked>Snap</label>
+      <label class="row small design-only"><input type="checkbox" id="showPorts">Port numbers</label>
+      <label class="row small design-only"><input type="checkbox" id="showAnim">Play show</label>
+    </div>
+    <div class="cvwrap"><canvas id="cv"></canvas><canvas id="ov" tabindex="0" aria-label="3D view"></canvas><div id="pvStatus" class="pvstatus"></div>
+      <div id="draftBar" class="draftbar hidden"><span>Click to place points. Double-click or press Enter to finish.</span><label class="row"><input type="checkbox" id="draftClosed">Join the ends</label><button id="draftUndo">Undo point</button><button id="draftCancel">Cancel</button><button id="draftDone" class="primary">Done</button></div>
+      <div id="viewHelp" class="viewhelp hidden">
+        <b>Mouse</b> drag: rotate. Right-drag or Shift-drag: pan. Wheel: zoom to the pointer. Alt-drag: tilt.<br>
+        <b>Touch</b> one finger: rotate. Two fingers: pan, pinch to zoom, twist to tilt.<br>
+        <b>Keys</b> (click the view first) arrows: rotate. Shift+arrows: pan. W A S D: move. + and -: zoom. Q and E: tilt. F: fit. 1 to 4: front, side, top, 3D.<br>
+        <b>Shapes</b> click one to select it, then drag it or its coloured handles.</div>
+    </div>
     <div class="muted small" id="pvNote"></div>
   </section>
+
+  <section id="propPane" class="pane"><div id="shapeBox"></div></section>
 
   <section id="editPane" class="pane">
     <label class="field"><span>Program name</span><input id="progName" type="text"></label>
@@ -58,11 +87,15 @@
     <div id="clips"></div>
     <button id="addClip">+ Add clip</button>
   </section>
+  <section id="planPane" class="pane">
+    <div class="row"><h2>Build plan</h2><span class="actions"><button id="planCsv">Download CSV</button><button id="planPrint">Print</button></span></div>
+    <div id="planBody"></div>
+  </section>
 </main>
 
 <dialog id="settingsDlg">
   <form method="dialog" novalidate>
-    <h2>Tree settings</h2>
+    <h2>Controller settings</h2>
     <label class="field"><span>Controller</span><select id="setDevice"></select></label>
     <p class="hint" id="deviceHint"></p>
     <label class="field"><span>Port size (smaller plays faster)</span>
@@ -71,14 +104,44 @@
       <select id="setFps"><option>10</option><option>20</option><option>25</option><option>40</option></select></label>
     <p class="hint" id="speedHint"></p>
     <label class="field"><span>Brightness <b id="briVal"></b></span><input id="setBri" type="range" min="5" max="100" step="1"></label>
-    <label class="field"><span>LED type and colour order</span>
-      <select id="setOrder"></select></label>
-    <label class="field"><span>Seeds (pixels) per string <b id="pixMax"></b></span><input id="setPix" type="number" min="1" max="1024"></label>
-    <label class="field"><span>Ports used</span><input id="setPorts" type="number" min="1" max="16"></label>
-    <label class="field"><span>Strings on each port</span>
-      <select id="setMirror"><option value="1">1</option><option value="2">2, on opposite sides of the tree (same picture on both)</option></select></label>
     <label class="field"><span>Fade curve (gamma)</span><input id="setGamma" type="number" min="1" max="3" step="0.1"></label>
     <div class="row end"><button value="cancel">Cancel</button><button id="setSave" value="ok" class="primary">Save</button></div>
+  </form>
+</dialog>
+
+<dialog id="newDlg">
+  <form method="dialog">
+    <h2>New show</h2>
+    <label class="field"><span>Name</span><input id="newName" type="text" maxlength="50"></label>
+    <label class="field"><span>Start from</span><select id="newKind">
+      <option value="same">The design I have open</option><option value="empty">Nothing, I'll design it</option><option value="tree">Example: tree with a star</option>
+      <option value="yard">Example: tree, canes and arches</option><option value="house">Example: house front</option></select></label>
+    <p id="newErr" class="err"></p>
+    <div class="row end"><button value="cancel">Cancel</button><button id="newGo" type="button" class="primary">Create</button></div>
+  </form>
+</dialog>
+
+<dialog id="liveDlg">
+  <form method="dialog">
+    <h2>Live test over Art-Net</h2>
+    <p class="muted small">Plays the program you have open on the real lights, through the network. Edits show up while it plays.</p>
+    <ol class="steps"><li>Take the SD card out of the controller, then power it on. It goes online without a card.</li>
+      <li>Connect the controller's NET IN to your network.</li><li id="liveSet"></li></ol>
+    <div id="liveIps"></div>
+    <details><summary>More options</summary>
+      <div class="grid2">
+        <label class="field"><span>Universes per port</span><select id="livePer"><option value="0">Choose for me</option><option>1</option><option>2</option><option>3</option><option>4</option><option>6</option></select></label>
+        <label class="field"><span>First universe</span><input id="liveFirst" type="number" min="0" max="32767" step="1"></label>
+        <label class="field"><span>Channels per universe</span><select id="liveCh"><option>510</option><option>512</option></select></label>
+        <label class="field"><span>Frames per second</span><input id="liveRate" type="number" min="1" max="60" step="1"></label>
+      </div>
+      <label class="row"><input id="liveRestart" type="checkbox">Start universe numbers again for each controller</label>
+      <label class="row"><input id="liveSync" type="checkbox">Send ArtSync after each frame</label>
+      <label class="row"><input id="liveKeep" type="checkbox">Keep playing when this page is closed</label>
+    </details>
+    <p id="liveInfo" class="hint"></p>
+    <p id="liveErr" class="err"></p>
+    <div class="row end"><button value="cancel">Close</button><button id="liveTest" type="button" title="Lights one port at a time">Test strings</button><button id="liveStop" type="button" class="danger">Stop</button><button id="liveGo" type="button" class="primary">Start</button></div>
   </form>
 </dialog>
 
@@ -107,6 +170,9 @@
   </form>
 </dialog>
 
-<script src="app.js"></script>
+<script src="app.js?v=2"></script>
+<script src="view3d.js?v=2"></script>
+<script src="design.js?v=2"></script>
+<script src="live.js?v=2"></script>
 </body>
 </html>
